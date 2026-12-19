@@ -804,7 +804,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (issues.isEmpty()) {
                                 appendLine("PASS: 0 syntax/structure issues found!")
                             } else {
-                                issues.forEach { appendLine("WARN [${it.path}]: ${it.message}") }
+                                issues.forEach { appendLine("WARN [${it.filePath}]: ${it.message}") }
                             }
                             val svgOk = project.svgIcon.contains("<svg", true) && project.svgIcon.contains("</svg>", true)
                             appendLine("SVG Icon: ${if (svgOk) "VALID (${project.svgIcon.length} chars)" else "MISSING/INVALID"}")
