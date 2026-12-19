@@ -60,6 +60,7 @@ fun GithubPluginScreen(
     latestApkUrl: String?,
     onSaveTokenAndLoadRepos: (String) -> Unit,
     onSelectRepo: (GithubRepoInfo) -> Unit,
+    onPullRepo: (GithubRepoInfo) -> Unit,
     onCreateRepo: (String, Boolean) -> Unit,
     onToggleAutoApk: (Boolean) -> Unit,
     onRefreshLatestApk: () -> Unit,
@@ -111,22 +112,40 @@ fun GithubPluginScreen(
                             cursorColor = FryPanColors.Black
                         )
                     )
-                    Button(
-                        onClick = { onSaveTokenAndLoadRepos(tokenDraft.trim()) },
-                        enabled = !isBusy && tokenDraft.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = FryPanColors.Black,
-                            contentColor = FryPanColors.White,
-                            disabledContainerColor = FryPanColors.SurfaceMuted,
-                            disabledContentColor = FryPanColors.TextMuted
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            "Connect & Load My Repositories",
-                            fontWeight = FontWeight.Bold,
-                            color = if (!isBusy && tokenDraft.isNotBlank()) FryPanColors.White else FryPanColors.TextMuted
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onSaveTokenAndLoadRepos(tokenDraft.trim()) },
+                            enabled = !isBusy && tokenDraft.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FryPanColors.Black,
+                                contentColor = FryPanColors.White,
+                                disabledContainerColor = FryPanColors.SurfaceMuted,
+                                disabledContentColor = FryPanColors.TextMuted
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                "Connect Repos",
+                                fontWeight = FontWeight.Bold,
+                                color = if (!isBusy && tokenDraft.isNotBlank()) FryPanColors.White else FryPanColors.TextMuted
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://github.com/settings/tokens/new?scopes=repo,workflow&description=FryPan")
+                                        )
+                                    )
+                                }
+                            },
+                            border = BorderStroke(1.2.dp, FryPanColors.Black),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black)
+                        ) {
+                            Text("1-Tap Token", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                        }
                     }
 
                     if (connectedRepo.isNotBlank()) {
@@ -305,6 +324,19 @@ fun GithubPluginScreen(
                         }
                         if (isSelected) {
                             Text("ACTIVE", fontSize = 10.sp, fontWeight = FontWeight.Black, color = FryPanColors.White)
+                        }
+                        OutlinedButton(
+                            onClick = { onPullRepo(repo) },
+                            enabled = !isBusy,
+                            border = BorderStroke(1.dp, if (isSelected) FryPanColors.White else FryPanColors.Black),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                "Pull",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) FryPanColors.White else FryPanColors.Black
+                            )
                         }
                     }
                 }

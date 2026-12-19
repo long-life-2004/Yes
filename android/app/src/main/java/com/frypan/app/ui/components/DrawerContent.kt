@@ -117,8 +117,8 @@ fun FryPanDrawerContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text("Fry Pan v1.6.0", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
-                        Text("Freepi · GitHub Plugin · 7 AI Tools", fontSize = 11.sp, color = FryPanColors.TextSecondary)
+                        Text("Fry Pan v1.7.0", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                        Text("Live Torch/Perms · Terminal · Solid Logo", fontSize = 11.sp, color = FryPanColors.TextSecondary)
                     }
                 }
             }

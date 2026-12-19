@@ -56,6 +56,35 @@ class AgentToolEngine {
         }.getOrElse { "Python backend error: ${it.message}" }
     }
 
+    suspend fun runTerminalCommand(backendUrl: String, command: String): String = withContext(Dispatchers.IO) {
+        val base = backendUrl.trim().trimEnd('/')
+        if (base.isBlank()) {
+            return@withContext "Remote terminal requires your Fry Pan Backend URL in Settings (local diagnostics run right on device!)."
+        }
+        val payload = JSONObject().put("command", command).toString()
+        val req = Request.Builder()
+            .url("$base/api/tools/terminal")
+            .post(payload.toRequestBody(jsonMedia))
+            .build()
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    "Terminal HTTP ${resp.code}: ${raw.take(240)}"
+                } else {
+                    val obj = JSONObject(raw)
+                    val out = obj.optString("stdout")
+                    val err = obj.optString("stderr")
+                    buildString {
+                        if (out.isNotBlank()) appendLine(out.trimEnd())
+                        if (err.isNotBlank()) appendLine("[stderr]\n${err.trimEnd()}")
+                        if (isEmpty()) append("(exit ${obj.optInt("exitCode")})")
+                    }
+                }
+            }
+        }.getOrElse { "Terminal error: ${it.message}" }
+    }
+
     fun formatAndValidateJson(raw: String): Pair<Boolean, String> {
         val trimmed = raw.trim()
         return runCatching {

@@ -153,7 +153,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val liveCodeFiles: StateFlow<List<ProjectFile>> = ProjectBuildService.liveFiles
     val activeCodeFileName: StateFlow<String> = ProjectBuildService.activeFileName
     val buildElapsedSeconds: StateFlow<Int> = ProjectBuildService.elapsedSeconds
+    val lastBuildPrompt: StateFlow<String> = ProjectBuildService.lastPrompt
     val lastResearch: StateFlow<List<ResearchResult>> = ProjectBuildService.lastResearch
+
+    private val _terminalOutput = MutableStateFlow("")
+    val terminalOutput: StateFlow<String> = _terminalOutput.asStateFlow()
 
     // Composer shared toggles + universal file attachment
     private val _researchEnabled = MutableStateFlow(false)
@@ -671,10 +675,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val pending = _freepiPendingDevice.value ?: return
         viewModelScope.launch {
             _freepiAuthBusy.value = true
-            runCatching { freepiRepo.pollDeviceToken(pending.deviceCode) }
+            runCatching { freepiRepo.pollDeviceToken(pending) }
                 .onSuccess { auth ->
                     if (auth == null) {
-                        _freepiAuthStatus.value = "Still waiting for approval on GitHub — approve the code then tap Verify again."
+                        _freepiAuthStatus.value = "Still waiting for approval on GitHub — approve ${pending.userCode} then tap Verify again."
                     } else {
                         saveFreepiConnection(auth.token, _freepiModel.value, auth.label)
                         _freepiPendingDevice.value = null
@@ -761,6 +765,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.saveGithubRepo(repo.fullName)
         _githubPluginStatus.value = "Connected to ${repo.fullName} — auto-APK enabled!"
         refreshLatestGithubApk()
+    }
+
+    fun pullProjectFromGithubRepo(repo: GithubRepoInfo) {
+        viewModelScope.launch {
+            _githubPluginBusy.value = true
+            _githubPluginStatus.value = "Pulling project from ${repo.fullName}..."
+            runCatching {
+                githubPluginRepo.importProjectFromRepo(_githubToken.value, repo.fullName, repo.defaultBranch) { msg ->
+                    _githubPluginStatus.value = msg
+                }
+            }.onSuccess { imported ->
+                db.saveProject(imported)
+                _projects.value = db.getProjects()
+                _activeProject.value = imported
+                _screen.value = AppScreen.BUILDER
+                _statusToast.value = "Imported ${imported.name} (${imported.files.size} files) from GitHub!"
+            }.onFailure {
+                _githubPluginStatus.value = "Pull error: ${it.message}"
+                _statusToast.value = "Pull error: ${it.message}"
+            }
+            _githubPluginBusy.value = false
+        }
+    }
+
+    fun runBuilderTerminalCommand(rawCommand: String, project: GeneratedProject?) {
+        val cmd = rawCommand.trim()
+        if (cmd.isEmpty()) return
+        viewModelScope.launch {
+            val out = when {
+                cmd.equals("check", true) || cmd.equals("validate", true) -> {
+                    if (project == null) {
+                        "No active project yet. Build or import a project first."
+                    } else {
+                        val issues = builderEngine.validateProjectFiles(project.files)
+                        buildString {
+                            appendLine("$ check ${project.name} (${project.files.size} files)")
+                            if (issues.isEmpty()) {
+                                appendLine("PASS: 0 syntax/structure issues found!")
+                            } else {
+                                issues.forEach { appendLine("WARN [${it.path}]: ${it.message}") }
+                            }
+                            val svgOk = project.svgIcon.contains("<svg", true) && project.svgIcon.contains("</svg>", true)
+                            appendLine("SVG Icon: ${if (svgOk) "VALID (${project.svgIcon.length} chars)" else "MISSING/INVALID"}")
+                        }
+                    }
+                }
+                cmd.equals("files", true) -> {
+                    if (project == null) "No active project."
+                    else buildString {
+                        appendLine("$ files ${project.name}")
+                        var total = 0
+                        project.files.forEach { f ->
+                            total += f.content.length
+                            appendLine("  ${f.path} (${f.content.length} B)")
+                        }
+                        appendLine("Total: ${project.files.size} files, ${total / 1024} KB")
+                    }
+                }
+                cmd.startsWith("python ", true) || cmd.startsWith("py ", true) -> {
+                    val code = cmd.substringAfter(" ").trim()
+                    "$ python3 -c \"$code\"\n" + toolEngine.executePython(_backendUrl.value, code)
+                }
+                else -> {
+                    "$ $cmd\n" + toolEngine.runTerminalCommand(_backendUrl.value, cmd)
+                }
+            }
+            _terminalOutput.value = out.trimEnd()
+        }
     }
 
     fun createGithubRepo(name: String, isPrivate: Boolean) {

@@ -12,9 +12,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 data class FreepiDeviceCode(
-    val deviceCode: String,
+    val sessionId: String,
     val userCode: String,
     val verificationUri: String,
+    val pollSecret: String = "",
     val intervalSeconds: Int = 5
 )
 
@@ -25,8 +26,7 @@ data class FreepiAuthResult(
 
 /**
  * Integrates directly with Freepi (https://freepi.ai/models · https://api.freepi.ai),
- * matching the official open-source free-pi-cli@0.6.41 protocol.
- * No paid API key required — uses GitHub device-code sign-in or guest trial!
+ * matching the exact official free-pi-cli@0.6.41 auth-flow.ts protocol.
  */
 class FreepiRepository {
 
@@ -38,10 +38,10 @@ class FreepiRepository {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     /**
-     * Requests a GitHub device code from Freepi for zero-API-key sign-in.
+     * Requests a GitHub device code from Freepi matching auth-flow.ts (`{ poll_secret: true }`).
      */
     suspend fun startGithubDeviceLogin(): FreepiDeviceCode = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("clientVersion", CLI_VERSION).toString()
+        val body = JSONObject().put("poll_secret", true).toString()
         val req = Request.Builder()
             .url("$BASE_URL/auth/github/device")
             .header("Content-Type", "application/json")
@@ -52,47 +52,62 @@ class FreepiRepository {
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Freepi device sign-in returned HTTP ${resp.code}: ${raw.take(180)}")
+                throw IllegalStateException("Freepi device sign-in returned HTTP ${resp.code}: ${raw.take(200)}")
             }
             val obj = JSONObject(raw)
-            val deviceCode = obj.optString("device_code").ifBlank { obj.optString("deviceCode") }
-            val userCode = obj.optString("user_code").ifBlank { obj.optString("userCode") }
+            val sessionId = obj.optString("session_id")
+                .ifBlank { obj.optString("device_code") }
+                .ifBlank { obj.optString("deviceCode") }
+            val userCode = obj.optString("user_code")
+                .ifBlank { obj.optString("userCode") }
+            val pollSecret = obj.optString("poll_secret")
             val verifyUri = obj.optString("verification_uri")
                 .ifBlank { obj.optString("verificationUri") }
                 .ifBlank { "https://github.com/login/device" }
             val interval = obj.optInt("interval", 5).coerceIn(3, 15)
-            if (deviceCode.isBlank() || userCode.isBlank()) {
-                throw IllegalStateException("Unexpected Freepi reply: ${raw.take(160)}")
+            if (sessionId.isBlank() || userCode.isBlank()) {
+                throw IllegalStateException("Unexpected Freepi reply: ${raw.take(180)}")
             }
-            FreepiDeviceCode(deviceCode, userCode, verifyUri, interval)
+            FreepiDeviceCode(
+                sessionId = sessionId,
+                userCode = userCode,
+                verificationUri = verifyUri,
+                pollSecret = pollSecret,
+                intervalSeconds = interval
+            )
         }
     }
 
     /**
-     * Polls Freepi once for the issued JWT after the user approves the GitHub device code.
+     * Polls Freepi `/auth/token` matching auth-flow.ts (`session_id` + optional `poll_secret`).
      * Returns null when authorization is still pending.
      */
-    suspend fun pollDeviceToken(deviceCode: String): FreepiAuthResult? = withContext(Dispatchers.IO) {
-        val body = JSONObject()
-            .put("device_code", deviceCode)
-            .put("deviceCode", deviceCode)
-            .toString()
+    suspend fun pollDeviceToken(device: FreepiDeviceCode): FreepiAuthResult? = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("session_id", device.sessionId)
+            .put("timezone", java.util.TimeZone.getDefault().id)
+            .put("locale", java.util.Locale.getDefault().toLanguageTag())
+            .apply {
+                if (device.pollSecret.isNotBlank()) put("poll_secret", device.pollSecret)
+            }
         val req = Request.Builder()
             .url("$BASE_URL/auth/token")
             .header("Content-Type", "application/json")
             .header("x-client-version", CLI_VERSION)
-            .post(body.toRequestBody(jsonMedia))
+            .post(payload.toString().toRequestBody(jsonMedia))
             .build()
 
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
-            if (resp.code == 400 || resp.code == 428 || raw.contains("authorization_pending", true)) {
+            if (resp.code == 400 || resp.code == 428 || raw.contains("pending", true) || raw.contains("authorization_pending", true)) {
                 return@withContext null
             }
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Freepi token poll HTTP ${resp.code}: ${raw.take(160)}")
+                throw IllegalStateException("Freepi token poll HTTP ${resp.code}: ${raw.take(180)}")
             }
             val obj = JSONObject(raw)
+            val status = obj.optString("status")
+            if (status.equals("pending", ignoreCase = true)) return@withContext null
             val token = obj.optString("token")
                 .ifBlank { obj.optString("access_token") }
                 .ifBlank { obj.optString("jwt") }
@@ -102,12 +117,13 @@ class FreepiRepository {
     }
 
     /**
-     * Starts a quick guest trial token on Freepi (falls back to GitHub device login if server requires it).
+     * Starts a zero-signup guest session matching auth-flow.ts (`consent_version` + `timezone` + `locale`).
      */
     suspend fun startGuestTrial(): FreepiAuthResult = withContext(Dispatchers.IO) {
         val body = JSONObject()
-            .put("installId", UUID.randomUUID().toString())
-            .put("clientVersion", CLI_VERSION)
+            .put("consent_version", "2026-08-01")
+            .put("timezone", java.util.TimeZone.getDefault().id)
+            .put("locale", java.util.Locale.getDefault().toLanguageTag())
             .toString()
         val req = Request.Builder()
             .url("$BASE_URL/auth/guest")
@@ -119,14 +135,17 @@ class FreepiRepository {
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Guest trial unavailable (HTTP ${resp.code}) — use GitHub Device Login instead.")
+                val msg = runCatching { JSONObject(raw).optString("message") }.getOrNull().orEmpty()
+                throw IllegalStateException(
+                    msg.ifBlank { "Freepi guest trial unavailable (HTTP ${resp.code}) — tap GitHub Login or use your own API key in Settings." }
+                )
             }
             val obj = JSONObject(raw)
             val token = obj.optString("token")
                 .ifBlank { obj.optString("access_token") }
                 .ifBlank { obj.optString("jwt") }
             if (token.isBlank()) {
-                throw IllegalStateException("Freepi did not return a guest token — please use GitHub Device Login.")
+                throw IllegalStateException("Freepi did not return a guest token — please use GitHub Login.")
             }
             FreepiAuthResult(token = token, label = "Freepi Guest Trial")
         }

@@ -146,9 +146,9 @@ fun FreepiHubScreen(
                             }
                         }
                     } else {
-                        Text("Sign In (No API Key Required)", fontSize = 13.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
+                        Text("Connect Free (Fixed Protocol)", fontSize = 13.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
                         Text(
-                            "Sign in with GitHub for Free Unlimited DeepSeek V4.1 Flash, Particle-1 & GLM 5.3 Flash (or use credits for GPT-6.3 Astra & Defense models).",
+                            "Tap Guest Trial for quick no-signup access (when Freepi allows it) OR GitHub Login for Free Unlimited DeepSeek V4.1 Flash, Particle-1 & GLM 5.3 Flash. Freepi's server controls sign-in.",
                             fontSize = 11.sp,
                             color = FryPanColors.TextSecondary
                         )

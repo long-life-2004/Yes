@@ -108,6 +108,7 @@ class ProjectBuildService : Service() {
         _livePlan.value = ""
         _liveFiles.value = emptyList()
         _activeFileName.value = "PLAN.md"
+        _lastPrompt.value = payload.request.prompt
         _currentStatus.value = "Starting full build pipeline..."
 
         val startMs = System.currentTimeMillis()
@@ -301,19 +302,26 @@ class ProjectBuildService : Service() {
         nm.notify(NOTIF_ID, buildNotification("Step 3/6: Building live $appName...", 3, 6, running = true))
 
         val liveAppPrompt = buildString {
-            appendLine("Build the COMPLETE, REAL, PRODUCTION-QUALITY interactive ${req.buildType.label} as a single self-contained `index.html` file (inline CSS + inline JavaScript, ZERO broken external CDNs!).")
+            appendLine("Build a STUDIO-GRADE, ULTRA-POLISHED, ZERO-AI-SLOP interactive ${req.buildType.label} as a single self-contained `index.html` file (inline CSS + inline JavaScript, ZERO broken external CDNs!).")
             appendLine("App Name: $appName")
             if (palette.isNotEmpty()) appendLine("Use this exact color palette: ${palette.joinToString(", ")}")
-            appendLine("QUALITY BAR (Cursor / Replit / Lovable / Claude Code level):")
-            appendLine("- ZERO UI/color restrictions: rich typography, gradients, smooth transitions, cards, bottom nav/tabs, icons (inline SVG), dark/light/neon theme matching the plan.")
-            appendLine("- Responsive mobile-first layout (looks awesome at 360px–430px phone width AND desktop!).")
+            appendLine("DESIGN & ENGINEERING STANDARDS:")
+            appendLine("- NO generic template cards, NO fake buttons, NO dead links, NO TODOs, NO lorem ipsum, NO broken handlers — every single visible button, slider, tab, switch, form, and gesture MUST actually work!")
+            appendLine("- NO UI/color restrictions: craft a bold, bespoke, high-contrast visual design with sharp typography hierarchy, smooth micro-interactions, real inline SVG icons, responsive mobile-first layout (360px–430px phone AND desktop), and explicit non-blank visible content on load!")
+            appendLine("- NEVER output a pure black screen while waiting for hardware or network: ALWAYS render the complete interactive UI immediately on DOMContentLoaded with clear controls and status indicators.")
+            appendLine("- NATIVE ANDROID LIVE PREVIEW BRIDGE (already injected as `window.FryPanNative`):")
+            appendLine("  • If app is a flashlight/torch: call `window.FryPanNative?.setTorch(true/false)` AND show a bright screen-light mode fallback so it visibly works everywhere!")
+            appendLine("  • Haptics: `window.FryPanNative?.vibrate(40)`")
+            appendLine("  • Native toast: `window.FryPanNative?.toast('msg')`")
+            appendLine("  • Copy: `window.FryPanNative?.copyText(str)`")
+            appendLine("  • Camera/Mic/GPS: standard `navigator.mediaDevices.getUserMedia(...)` / `navigator.geolocation` (live permissions are granted inside Fry Pan preview!) with graceful UI fallback if denied.")
             if (isGame) {
-                appendLine("- REAL PLAYABLE GAME: smooth 60fps requestAnimationFrame loop, crisp Canvas/WebGL graphics, responsive touch/drag/on-screen buttons, accurate physics & collision detection, score + high score (localStorage), difficulty/levels, particle effects, Web Audio API sound effects, pause & restart!")
+                appendLine("- REAL PLAYABLE GAME: smooth 60fps requestAnimationFrame loop, crisp Canvas 2D / WebGL / 3D math graphics, responsive touch/drag/on-screen buttons, accurate physics & collision detection, score + high score (localStorage), levels/waves, particles, Web Audio API SFX, pause & restart!")
             } else {
-                appendLine("- REAL POWERFUL APP: EVERY screen, button, tab, search/filter, modal, edit/delete action, chart/metric (inline SVG/Canvas), and localStorage persistence MUST genuinely work — zero TODOs, zero placeholder alerts!")
+                appendLine("- REAL FULL-FEATURE APP: full working state management, edit/delete/search/filter, charts/visuals (inline SVG/Canvas), modals, settings, keyboard/touch polish, and persistent `localStorage` / `IndexedDB`.")
             }
-            if (!includeBackend) appendLine("- Run 100% locally with smooth offline persistence — NO fake API calls.")
-            appendLine("- Return the COMPLETE file starting with `<!DOCTYPE html>` and ending with `</html>`.")
+            if (!includeBackend) appendLine("- Run 100% locally with smooth offline persistence — NO fake failing fetch() calls.")
+            appendLine("- Return ONLY the complete file starting with `<!DOCTYPE html>` and ending with `</html>`.")
             appendLine()
             appendLine("User Request: ${req.prompt}")
             appendLine("\n[APPROVED PLAN]\n${planMd.take(6500)}")
@@ -598,10 +606,14 @@ class ProjectBuildService : Service() {
         private val _lastEvent = MutableStateFlow<String?>(null)
         val lastEvent: StateFlow<String?> = _lastEvent.asStateFlow()
 
+        private val _lastPrompt = MutableStateFlow("")
+        val lastPrompt: StateFlow<String> = _lastPrompt.asStateFlow()
+
         fun clearEvent() { _lastEvent.value = null }
 
         fun startBuild(context: Context, payload: BuildJobPayload) {
             pendingPayload = payload
+            _lastPrompt.value = payload.request.prompt
             val intent = Intent(context, ProjectBuildService::class.java).apply {
                 action = ACTION_RUN_PENDING
             }

@@ -108,6 +108,8 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
     val reasoningMode by vm.reasoningMode.collectAsState()
     val structuredJsonMode by vm.structuredJsonMode.collectAsState()
     val temperature by vm.temperature.collectAsState()
+    val lastBuildPrompt by vm.lastBuildPrompt.collectAsState()
+    val terminalOutput by vm.terminalOutput.collectAsState()
 
     val buildType by vm.selectedBuildType.collectAsState()
     val targetDevice by vm.selectedDevice.collectAsState()
@@ -301,6 +303,8 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             liveCodeFiles = liveCodeFiles,
                             activeCodeFileName = activeCodeFileName,
                             elapsedSeconds = buildElapsedSeconds,
+                            lastBuildPrompt = lastBuildPrompt,
+                            terminalOutput = terminalOutput,
                             lastResearch = lastResearch,
                             onSelectBuildType = vm::setBuildType,
                             onSelectDevice = vm::setTargetDevice,
@@ -313,7 +317,9 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             onSaveHtmlToDownloads = vm::saveStandaloneHtmlToDownloads,
                             onSaveSvgToDownloads = vm::saveSvgToDownloads,
                             onShareZip = vm::shareProjectZip,
-                            onBuildApkOnGithub = vm::buildProjectApkOnGithub
+                            onBuildApkOnGithub = vm::buildProjectApkOnGithub,
+                            onRunTerminalCommand = vm::runBuilderTerminalCommand,
+                            onOpenGithubPlugin = { vm.navigate(AppScreen.GITHUB_PLUGIN) }
                         )
 
                         AppScreen.PLAYGROUND -> PlaygroundScreen(
@@ -360,6 +366,7 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             latestApkUrl = latestGithubApkUrl,
                             onSaveTokenAndLoadRepos = vm::saveGithubTokenAndLoadRepos,
                             onSelectRepo = vm::selectGithubRepo,
+                            onPullRepo = vm::pullProjectFromGithubRepo,
                             onCreateRepo = vm::createGithubRepo,
                             onToggleAutoApk = vm::toggleGithubAutoApk,
                             onRefreshLatestApk = vm::refreshLatestGithubApk

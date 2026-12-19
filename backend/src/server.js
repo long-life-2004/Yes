@@ -341,6 +341,31 @@ app.post('/api/tools/python', async (req, res) => {
   }
 });
 
+// ---- Terminal Build Runner (for AI technical commands on connected backend) ----
+app.post('/api/tools/terminal', async (req, res) => {
+  const command = String(req.body?.command || '').trim();
+  if (!command) return res.status(400).json({ error: 'command is required' });
+  if (command.length > 2000) return res.status(413).json({ error: 'command too long' });
+  // Only allow safe build/dev inspection commands in backend workspace
+  const allowed = /^(ls|pwd|node|npm|npx|python3|cat|head|tail|wc|grep|find|echo|git status|git log|git diff)\b/;
+  if (!allowed.test(command)) {
+    return res.status(403).json({ error: 'Command not allowed on remote terminal runner. Allowed: ls, pwd, node, npm, npx, python3, cat, head, tail, wc, grep, find, echo, git status/log/diff.' });
+  }
+  try {
+    const { exec } = await import('node:child_process');
+    exec(command, { timeout: 15000, maxBuffer: 512 * 1024, cwd: process.cwd() }, (err, stdout, stderr) => {
+      res.json({
+        ok: !err,
+        exitCode: err ? (err.code ?? 1) : 0,
+        stdout: String(stdout || ''),
+        stderr: String(stderr || (err ? err.message : ''))
+      });
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Terminal execution failed' });
+  }
+});
+
 export { app };
 
 if (process.argv[1] && process.argv[1].endsWith('server.js')) {

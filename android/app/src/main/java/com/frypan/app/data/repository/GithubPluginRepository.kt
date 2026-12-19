@@ -1,8 +1,12 @@
 package com.frypan.app.data.repository
 
 import android.util.Base64
+import com.frypan.app.data.model.BuildType
 import com.frypan.app.data.model.GeneratedProject
 import com.frypan.app.data.model.GithubRepoInfo
+import com.frypan.app.data.model.ProjectFile
+import com.frypan.app.data.model.TargetDevice
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -228,6 +232,86 @@ class GithubPluginRepository {
             if (!url.isNullOrBlank()) return url
         }
         return null
+    }
+
+    /**
+     * Pulls/extracts text source files directly FROM any connected GitHub repo into a Fry Pan project!
+     */
+    suspend fun importProjectFromRepo(
+        token: String,
+        repoSlug: String,
+        branch: String = "main",
+        onStatus: (String) -> Unit = {}
+    ): GeneratedProject = withContext(Dispatchers.IO) {
+        val parts = repoSlug.trim().split("/")
+        require(parts.size == 2) { "Connect a GitHub repo first (owner/repo)." }
+        val owner = parts[0]
+        val repo = parts[1]
+
+        onStatus("Scanning files in $repoSlug...")
+        val treeReq = Request.Builder()
+            .url("https://api.github.com/repos/$owner/$repo/git/trees/$branch?recursive=1")
+            .apply { if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}") }
+            .header("Accept", "application/vnd.github+json")
+            .get()
+            .build()
+
+        val textExt = setOf("html", "css", "js", "jsx", "ts", "tsx", "kt", "kts", "java", "swift", "dart", "py", "json", "xml", "svg", "md", "sql", "yml", "yaml", "gd", "cs", "cpp", "h", "rs", "go")
+        val files = mutableListOf<ProjectFile>()
+
+        client.newCall(treeReq).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("GitHub tree HTTP ${resp.code} for $repoSlug ($branch)")
+            val tree = JSONObject(resp.body?.string().orEmpty()).optJSONArray("tree") ?: JSONArray()
+            val candidates = mutableListOf<String>()
+            for (i in 0 until tree.length()) {
+                val item = tree.optJSONObject(i) ?: continue
+                if (item.optString("type") != "blob") continue
+                val p = item.optString("path")
+                val size = item.optLong("size", 0L)
+                val ext = p.substringAfterLast('.', "").lowercase()
+                if (ext in textExt && size in 1..220_000L && !p.contains("node_modules/")) {
+                    candidates.add(p)
+                }
+            }
+            val pick = candidates.take(40)
+            pick.forEachIndexed { idx, path ->
+                onStatus("Pulling (${idx + 1}/${pick.size}): $path")
+                val cReq = Request.Builder()
+                    .url("https://api.github.com/repos/$owner/$repo/contents/$path?ref=$branch")
+                    .apply { if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}") }
+                    .header("Accept", "application/vnd.github+json")
+                    .get()
+                    .build()
+                runCatching {
+                    client.newCall(cReq).execute().use { cr ->
+                        if (cr.isSuccessful) {
+                            val b64 = JSONObject(cr.body?.string().orEmpty()).optString("content").replace("\n", "")
+                            val content = String(Base64.decode(b64, Base64.DEFAULT), Charsets.UTF_8)
+                            files.add(ProjectFile(path, path.substringAfterLast('.', "txt"), content))
+                        }
+                    }
+                }
+            }
+        }
+
+        val svg = files.firstOrNull { it.path.endsWith(".svg", true) }?.content
+            ?: """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><rect width="512" height="512" rx="96" fill="#000"/><text x="256" y="300" text-anchor="middle" fill="#fff" font-size="180" font-family="sans-serif" font-weight="900">${repo.take(2).uppercase()}</text></svg>"""
+
+        val apkUrl = fetchLatestApkUrl(token, repoSlug)
+        GeneratedProject(
+            id = UUID.randomUUID().toString(),
+            name = repo,
+            prompt = "Imported from GitHub: $repoSlug ($branch)",
+            buildType = BuildType.APPLICATION,
+            targetDevice = TargetDevice.ANDROID,
+            language = "Imported Repo",
+            storageMode = "local",
+            svgIcon = svg,
+            files = files,
+            narration = "Pulled ${files.size} files directly from GitHub repo $repoSlug.",
+            repoUrl = "https://github.com/$repoSlug",
+            apkUrl = apkUrl
+        )
     }
 
     private fun putRepoFile(token: String, owner: String, repo: String, path: String, content: String, msg: String) {

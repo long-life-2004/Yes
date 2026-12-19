@@ -105,6 +105,8 @@ fun BuilderScreen(
     liveCodeFiles: List<ProjectFile>,
     activeCodeFileName: String,
     elapsedSeconds: Int,
+    lastBuildPrompt: String,
+    terminalOutput: String,
     lastResearch: List<ResearchResult>,
     onSelectBuildType: (BuildType) -> Unit,
     onSelectDevice: (TargetDevice) -> Unit,
@@ -118,10 +120,14 @@ fun BuilderScreen(
     onSaveSvgToDownloads: (GeneratedProject) -> Unit,
     onShareZip: (GeneratedProject) -> Unit,
     onBuildApkOnGithub: (GeneratedProject) -> Unit,
+    onRunTerminalCommand: (String, GeneratedProject?) -> Unit,
+    onOpenGithubPlugin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var activeTab by remember(activeProject?.id) { mutableStateOf("preview") }
+    var previewReloadKey by remember(activeProject?.id) { mutableStateOf(0) }
+    var terminalCmd by remember { mutableStateOf("check") }
     var selectedFile by remember(activeProject?.id) {
         mutableStateOf<ProjectFile?>(
             activeProject?.files?.firstOrNull { it.path.equals("PLAN.md", true) }
@@ -309,6 +315,36 @@ fun BuilderScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Persistent User Prompt Card (NEVER disappears when building or viewing an app/game!)
+        val visiblePrompt = lastBuildPrompt.ifBlank { activeProject?.prompt.orEmpty() }
+        if (visiblePrompt.isNotBlank()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = FryPanColors.Black,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "YOUR PROMPT (${buildType.label.uppercase()})",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            color = FryPanColors.SurfaceMuted
+                        )
+                        Text(
+                            text = visiblePrompt,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = FryPanColors.White
+                        )
                     }
                 }
             }
@@ -515,7 +551,7 @@ fun BuilderScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            SvgPreviewBox(svg = activeProject.svgIcon, size = 64.dp)
+                            SvgPreviewBox(svg = activeProject.svgIcon, size = 64.dp, fallbackLabel = activeProject.name)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(activeProject.name, fontSize = 18.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
                                 Text(
@@ -539,10 +575,11 @@ fun BuilderScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TabButton("Live Preview", Icons.Outlined.PlayArrow, activeTab == "preview", Modifier.weight(1f)) { activeTab = "preview" }
-                            TabButton("Download", Icons.Outlined.Download, activeTab == "download", Modifier.weight(1f)) { activeTab = "download" }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            TabButton("Preview", Icons.Outlined.PlayArrow, activeTab == "preview", Modifier.weight(1f)) { activeTab = "preview" }
                             TabButton("Files (${activeProject.files.size})", Icons.Outlined.Folder, activeTab == "files", Modifier.weight(1f)) { activeTab = "files" }
+                            TabButton("Terminal", Icons.Outlined.Code, activeTab == "terminal", Modifier.weight(1f)) { activeTab = "terminal" }
+                            TabButton("Export", Icons.Outlined.Download, activeTab == "download", Modifier.weight(1f)) { activeTab = "download" }
                         }
 
                         HorizontalDivider(color = FryPanColors.BorderLight)
@@ -553,18 +590,32 @@ fun BuilderScreen(
                                     ?: activeProject.files.firstOrNull { it.path.endsWith(".html", true) }?.content
                                     ?: "<html><body style='font-family:sans-serif;padding:24px'><h3>No live HTML preview in this project yet.</h3></body></html>"
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(
-                                        onClick = { showFullScreenPreview = true },
-                                        border = BorderStroke(1.2.dp, FryPanColors.Black),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = FryPanColors.White,
-                                            contentColor = FryPanColors.Black
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(Icons.Outlined.Fullscreen, null, tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.size(6.dp))
-                                        Text("Test Full-Screen App Preview", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(
+                                            onClick = { showFullScreenPreview = true },
+                                            border = BorderStroke(1.2.dp, FryPanColors.Black),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                containerColor = FryPanColors.White,
+                                                contentColor = FryPanColors.Black
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Outlined.Fullscreen, null, tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.size(4.dp))
+                                            Text("Full-Screen Preview", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { previewReloadKey++ },
+                                            border = BorderStroke(1.2.dp, FryPanColors.Black),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                containerColor = FryPanColors.White,
+                                                contentColor = FryPanColors.Black
+                                            )
+                                        ) {
+                                            Icon(Icons.Outlined.Refresh, "Reload", tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.size(4.dp))
+                                            Text("Reload", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                                        }
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
@@ -573,7 +624,76 @@ fun BuilderScreen(
                                             .fillMaxWidth()
                                             .height(500.dp)
                                     ) {
-                                        HtmlLiveWebView(html = html, modifier = Modifier.fillMaxSize())
+                                        HtmlLiveWebView(
+                                            html = html,
+                                            modifier = Modifier.fillMaxSize(),
+                                            reloadKey = previewReloadKey
+                                        )
+                                    }
+                                }
+                            }
+
+                            "terminal" -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("check", "files", "ls").forEach { quick ->
+                                            OutlinedButton(
+                                                onClick = {
+                                                    terminalCmd = quick
+                                                    onRunTerminalCommand(quick, activeProject)
+                                                },
+                                                border = BorderStroke(1.dp, FryPanColors.Black),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(quick, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = onOpenGithubPlugin,
+                                            border = BorderStroke(1.dp, FryPanColors.Black),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("GitHub 1-Tap", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                                        }
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = terminalCmd,
+                                            onValueChange = { terminalCmd = it },
+                                            singleLine = true,
+                                            placeholder = { Text("check | files | python print(1+1) | ls", fontSize = 11.sp, color = FryPanColors.TextMuted) },
+                                            modifier = Modifier.weight(1f),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = FryPanColors.Black,
+                                                unfocusedTextColor = FryPanColors.Black,
+                                                focusedBorderColor = FryPanColors.Black,
+                                                unfocusedBorderColor = FryPanColors.BorderLight,
+                                                cursorColor = FryPanColors.Black
+                                            )
+                                        )
+                                        Button(
+                                            onClick = { onRunTerminalCommand(terminalCmd, activeProject) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White)
+                                        ) {
+                                            Text("Run", color = FryPanColors.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = FryPanColors.Black,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = terminalOutput.ifBlank { "$ Fry Pan Diagnostics Ready\nTap 'check' to validate HTML/SVG/JSON/Kotlin/JS, 'files' for project sizes, 'python <code>' or shell commands (via Backend URL)." },
+                                            color = FryPanColors.White,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            lineHeight = 15.sp,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
                                     }
                                 }
                             }

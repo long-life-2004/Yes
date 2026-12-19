@@ -62,41 +62,43 @@ jobs:
       - name: Prepare named APK artifacts
         run: |
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.6.0.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.6.0-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.7.0.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.7.0-debug.apk
           ls -lh release-assets/
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FryPan-Android-APK-v1.6.0
+          name: FryPan-Android-APK-v1.7.0
           path: release-assets/*.apk
           retention-days: 90
 
       - name: Publish GitHub Release with direct APK download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fry-pan-v1.6.0
-          name: "Fry Pan v1.6.0 — Freepi AI Hub, GitHub Plugin (.APK), 7 AI Capabilities & ZIP Fix"
+          tag_name: fry-pan-v1.7.0
+          name: "Fry Pan v1.7.0 — Fixed SVG Icon, Live Preview + Permissions/Torch Bridge, Chat Preview, Terminal, Solid Black Pan Logo & Freepi Auth Fix"
           body: |
-            ## Fry Pan v1.6.0 (Android APK)
+            ## Fry Pan v1.7.0 (Android APK)
 
-            ### What's New & Fixed in v1.6.0
-            - **Freepi AI Hub (`https://freepi.ai/models`)**: Direct in-app sign-in using **GitHub Device Code** or **Guest Trial** (zero paid API key needed!) plus full verified 34-model catalog:
-              - **Free Unlimited (`FREE ∞`)**: `DeepSeek V4.1 Flash 1214`, `Particle-1`, `GLM 5.3 Flash`
-              - **Free Daily**: `GPT-OSS 20B`, `Hy4 Flash`, `Ling 3.0 / 3.1 Flash`, `Qwen 3.7 Flash`, `Solar Mini 4`
-              - **Credits Tier**: `GPT-6.3 Astra`, `GPT-6.2 Astra`, `Gemini 4 Neon/Carbon/Hydrogen`, `Kimi K3.1 Pro`, `DeepSeek V4 Pro`, `GLM 5.4`, etc.
-              - **Defense / Uncensored (Credits, authorized security work)**: `DeepSeek V4.1 Flash Abliterated`, `Gemma 4 Uncensored`, `Qwen 3.6 Plus Uncensored`, `GLM 4.7 Flash Heretic`, `Uncensored 1.2`, `Abliterated Large Flash/V2`
-              - **Honest Note**: `Claude Fable 5.2` is not currently listed on `freepi.ai/models`.
-              - Pre-bundled `free-pi-cli@0.6.41` in `backend/` (`npx -y free-pi-cli@latest`).
-            - **GitHub Plugin (Any Repo -> Direct `.APK` Link)**: Browse & tap ANY GitHub repository or create a brand-new repo right inside Fry Pan, enable auto-build `.APK`, and automatically receive a real direct `.apk` Release download link after every build or upgrade!
-            - **7 AI Capabilities**: Advanced Reasoning mode, Programming & Coding, Function Calling / Tools, Web Search Agent, Python Execution endpoint (`POST /api/tools/python`), Structured JSON Output, and Fine-Tuning `.jsonl` Dataset Exporter (`Downloads/FryPan/frypan-finetune-dataset.jsonl`).
-            - **Hardened ZIP Export**: Fixed duplicate / malformed entry crashes in `exportProjectZip()` and verified non-empty ZIP output.
+            ### Fixed & Upgraded in v1.7.0
+            - **New Solid Black Pan Logo**: Full solid black frying pan + pure white `</>` dev symbol inside (zero text, crisp 1:1 white background).
+            - **Fixed Blank App Icon Box (`SvgPreviewBox`)**: Normalized SVGs rendered as base64 `data:image/svg+xml` `<img>` with `LAYER_TYPE_SOFTWARE`, `MATCH_PARENT`, recomposition cache guard, and monogram fallback — zero blank white tiles on Samsung OneUI & Android 12–15!
+            - **Fixed Black Screen in Live Preview + Real Permissions & Hardware Bridge (`HtmlLiveWebView`)**:
+              - Added `CAMERA`, `FLASHLIGHT`, `VIBRATE`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` runtime permissions.
+              - Added live JS native bridge `window.FryPanNative` (`setTorch()`, `vibrate()`, `toast()`, `copyText()`) so generated apps like **Lumina Torch** actually work on device!
+              - Added `WebChromeClient` (`onPermissionRequest`, `onGeolocationPermissionsShowPrompt`, `onJsAlert`/`Confirm`/`Prompt`, `onConsoleMessage`), JS Error Console badge, Reload button, Full-Screen Preview, and recomposition reload guard!
+            - **Inline Live HTML & 1:1 SVG Preview inside AI Chat**: Preview AI-generated HTML pages (inline or full-screen) and SVG logos right inside chat replies!
+            - **Persistent Prompt Card in Builder**: Your exact sent prompt stays visible above the build tracker & finished app in both App & Game Builder — never disappears!
+            - **Studio-Grade Prompt Engine**: Upgraded AI prompts to ban AI-slop/dead buttons/black loading screens, support 3D/WebGL/Games/Full-Stack/Online apps, and wire native device APIs.
+            - **Built-In `Terminal` Tab**: Run instant local diagnostics (`check`, `files`), Python snippets (`python <code>`), and safe backend shell commands (`POST /api/tools/terminal`).
+            - **Fixed Freepi Auth Protocol**: Updated `FreepiRepository.kt` to match official `free-pi-cli@0.6.41` `src/auth-flow.ts` (`poll_secret`, `session_id`, `consent_version`, `timezone`/`locale`). Note: Freepi's server controls whether guest sessions are open vs GitHub login required.
+            - **GitHub Plugin Upgrade**: Added **1-Tap Token** link (`repo,workflow`) and **Pull** button on every repo row to extract/import projects directly FROM GitHub back into Fry Pan Builder, plus APK/ZIP/HTML/SVG exports.
 
-            **Direct Download:** Click `FryPan-v1.6.0.apk` below to install on Android 8.0+ (API 26+).
+            **Direct Download:** Click `FryPan-v1.7.0.apk` below to install on Android 8.0+ (API 26+).
           files: |
-            release-assets/FryPan-v1.6.0.apk
-            release-assets/FryPan-v1.6.0-debug.apk
+            release-assets/FryPan-v1.7.0.apk
+            release-assets/FryPan-v1.7.0-debug.apk
             brand/fry-pan-icon-512.png
             brand/fry-pan-logo.svg
           prerelease: false
