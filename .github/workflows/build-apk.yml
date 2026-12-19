@@ -62,37 +62,38 @@ jobs:
       - name: Prepare named APK artifacts
         run: |
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.3.0.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.3.0-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.4.0.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.4.0-debug.apk
           ls -lh release-assets/
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FryPan-Android-APK-v1.3.0
+          name: FryPan-Android-APK-v1.4.0
           path: release-assets/*.apk
           retention-days: 90
 
       - name: Publish GitHub Release with direct APK download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fry-pan-v1.3.0
-          name: "Fry Pan v1.3.0 — Real Multi-Step AI Builder, Latest-First Probing & Straight Dev Logo"
+          tag_name: fry-pan-v1.4.0
+          name: "Fry Pan v1.4.0 — HTTP 503 Fix, Live Step-by-Step Build, Live Code Icon & Game Engines"
           body: |
-            ## Fry Pan v1.3.0 (Android APK)
+            ## Fry Pan v1.4.0 (Android APK)
 
-            ### What's Fixed & Upgraded in v1.3.0
-            - **New straight, upright 1:1 Fry Pan logo** featuring the pan icon with `</>` developer mark, upright `FRY PAN` name, and `DEV` signature on pure white background.
-            - **Strict Latest → Older AI model auto-connect**: probes models from newest generation down (Gemini 3/2.5 → 2.0 → 1.5, GPT-5.2/5/o4/o3 → 4.1 → 4o → 3.5, Claude 4.5 → 4 → 3.7 → 3.5, Grok 4 → 3 → 2, Qwen 3 → 2.5, Kimi K2 → v1, DeepSeek) and connects to the newest working model for your key.
-            - **Real autonomous multi-step builder (zero fake 1-second apps!)**: writes real `PLAN.md` + `README.md`, designs a custom colorful 1:1 SVG app logo (or accepts your own **Upload SVG** / **Paste SVG**), builds a complete interactive live app/game preview (`index.html`) with **zero UI/color restrictions**, generates target source files, and runs a real error-check + self-fix pass!
-            - **No forced fake API/Backend/Frontend**: Backend & API files are ONLY planned/generated when the app prompt genuinely requires them.
-            - **Clean single 1-line live build status**: shows exactly what is being built right now instead of noisy log dumps.
-            - **Direct phone download without GitHub**: saves Project `.zip`, standalone offline-ready `.html` app/game, and `1:1 SVG` logo directly to `Downloads/FryPan/` (GitHub native APK build remains optional).
+            ### What's Fixed & Upgraded in v1.4.0
+            - **Fixed HTTP 503 Build Failure (Resilient Auto-Retry & Model Fallback)**: Automatic retry with backoff on HTTP `503`/`429`/`500`/`502`/`504`, timeouts & empty responses, automatic `maxTokens` adjustment on token-limit errors, automatic latest→older model rotation on the same API key, and failover across multiple enabled keys!
+            - **Live Step-by-Step Build Tracker**: Watch all 6 steps execute live (`1. Plan & Architecture`, `2. 1:1 SVG App Logo`, `3. Live App/Game Build`, `4. Platform Source Files`, `5. Auto Check & Error Fix`, `6. Package & Live Preview`) with live spinner/retrying/auto-fixed/done states.
+            - **Live Plan Display (`PLAN.md`)**: Shows the real plan immediately on screen as soon as Step 1 completes while the rest of the project continues building from it!
+            - **Live Code Viewer (`</>` Icon)**: Code stays cleanly hidden until you tap the **`</>`** icon, which opens a live viewer displaying every built file and the file currently being built!
+            - **2-Pass Automatic Error Detection & Self-Fix**: Checks HTML `<script>`/`<style>`/`</html>`, JSON, XML, SVG `viewBox`, and `{}` brace balance, and auto-repairs detected issues in up to 2 AI passes.
+            - **Unified Workflow for Apps & Games + Real Game Languages**: Games use dedicated engines/languages automatically (`C# / Unity 3D`, `C++ / Unreal Engine 5`, `GDScript / Godot 4`, `Lua / LÖVE2D`, `Flutter Flame`, `Kotlin / LibGDX`, `SpriteKit / Swift`, `Three.js / WebGL`) while keeping the same crisp step-by-step live experience.
+            - **Guaranteed 1:1 SVG App Logo**: Every built app/game gets a crisp 1:1 SVG logo (`assets/app_icon.svg`), attached to the app card AND embedded inside `index.html` as its app icon (with custom Upload/Paste SVG override still available).
 
-            **Direct Download:** Click `FryPan-v1.3.0.apk` below to install on Android 8.0+ (API 26+).
+            **Direct Download:** Click `FryPan-v1.4.0.apk` below to install on Android 8.0+ (API 26+).
           files: |
-            release-assets/FryPan-v1.3.0.apk
-            release-assets/FryPan-v1.3.0-debug.apk
+            release-assets/FryPan-v1.4.0.apk
+            release-assets/FryPan-v1.4.0-debug.apk
             brand/fry-pan-icon-512.png
             brand/fry-pan-logo.svg
           prerelease: false

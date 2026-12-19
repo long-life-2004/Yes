@@ -56,33 +56,41 @@ class ProjectBuilderEngine(private val context: Context) {
     fun autoSelectStack(prompt: String, buildType: BuildType, targetDevice: TargetDevice): String {
         val p = prompt.lowercase()
         val explicit = when {
-            p.contains("flutter") || p.contains("dart") -> "Flutter (Dart)"
+            p.contains("flutter") || p.contains("flame") || p.contains("dart") -> if (buildType == BuildType.GAME) "Flutter Flame (Dart)" else "Flutter (Dart)"
             p.contains("react native") -> "React Native (TypeScript)"
             p.contains("maui") || p.contains(".net") -> ".NET MAUI (C#)"
             p.contains("godot") || p.contains("gdscript") -> "GDScript (Godot 4)"
             p.contains("unity") -> "C# (Unity Engine)"
-            p.contains("unreal") -> "C++ (Unreal Engine)"
+            p.contains("unreal") -> "C++ (Unreal Engine 5)"
+            p.contains("libgdx") -> "Kotlin / Java (LibGDX)"
+            p.contains("phaser") -> "TypeScript (Phaser 3)"
+            p.contains("bevy") -> "Rust (Bevy Game Engine)"
             p.contains("objective-c") || p.contains("objc") -> "Objective-C"
+            p.contains("spritekit") -> "Swift (SpriteKit)"
+            p.contains("scenekit") || p.contains("metal") -> "Swift (Metal / SceneKit)"
             p.contains("swiftui") || p.contains("swift") -> "Swift / SwiftUI"
             p.contains("jetpack") || p.contains("compose") -> "Kotlin (Jetpack Compose)"
             p.contains("kotlin") -> "Kotlin (Android SDK)"
             p.contains("java ") -> "Java (Android SDK)"
             p.contains("ndk") || p.contains("c++") -> "C++ (NDK / Native)"
-            p.contains("python") || p.contains("pygame") || p.contains("kivy") || p.contains("fastapi") -> "Python"
+            p.contains("pygame") -> "Python (Pygame)"
+            p.contains("python") || p.contains("kivy") || p.contains("fastapi") -> "Python"
             p.contains("rust") -> "Rust + Native Client"
             p.contains("golang") || Regex("\\bgo\\b").containsMatchIn(p) -> "Go + Client"
             p.contains("typescript") || p.contains("react") || p.contains("next") -> "TypeScript / HTML5"
-            p.contains("html") || p.contains("canvas") || p.contains("webgl") || p.contains("three.js") -> "HTML5 / CSS3 / JS"
+            p.contains("three.js") || p.contains("webgl") || p.contains("3d") -> if (buildType == BuildType.GAME) "Three.js / WebGL + Native Engine" else "TypeScript / WebGL"
+            p.contains("love2d") || p.contains("lua") -> "Lua (LÖVE2D)"
+            p.contains("html") || p.contains("canvas") -> "HTML5 / CSS3 / JS"
             p.contains("php") -> "PHP + Client"
             p.contains("ruby") -> "Ruby + Client"
-            p.contains("lua") || p.contains("love2d") -> "Lua + Engine"
             else -> null
         }
+        val is3dGame = buildType == BuildType.GAME && Regex("\\b(3d|fps|shooter|racing|car|open[- ]?world|rpg|survival|battle\\s*royale|minecraft|flight)\\b").containsMatchIn(p)
         val base = explicit ?: when (buildType) {
             BuildType.GAME -> when (targetDevice) {
-                TargetDevice.ANDROID -> "Kotlin + HTML5 Canvas / Game Physics"
-                TargetDevice.IOS -> "Swift / SpriteKit + HTML5 Canvas"
-                TargetDevice.BOTH -> "HTML5 Canvas / Flutter (Android & iOS)"
+                TargetDevice.ANDROID -> if (is3dGame) "C# (Unity 3D) / Kotlin + WebGL Preview" else "GDScript (Godot 4) / Kotlin + HTML5 Canvas"
+                TargetDevice.IOS -> if (is3dGame) "C# (Unity 3D) / Swift (Metal) + WebGL Preview" else "Swift (SpriteKit) / Lua + HTML5 Canvas"
+                TargetDevice.BOTH -> if (is3dGame) "C# (Unity 3D) / C++ (Unreal) + WebGL Preview" else "GDScript (Godot 4) / Flutter Flame + HTML5 Canvas"
             }
             BuildType.APPLICATION -> when (targetDevice) {
                 TargetDevice.ANDROID -> "Kotlin (Jetpack Compose) + Interactive HTML5 App"
@@ -177,11 +185,31 @@ class ProjectBuilderEngine(private val context: Context) {
             .replace(Regex("```[a-zA-Z]*"), "")
             .replace("```", "")
             .trim()
-        val match = Regex("<svg[\\s\\S]*?</svg>", RegexOption.IGNORE_CASE).find(cleaned)?.value ?: return null
+        var match = Regex("<svg[\\s\\S]*?</svg>", RegexOption.IGNORE_CASE).find(cleaned)?.value ?: return null
+        if (!match.contains("xmlns=", ignoreCase = true)) {
+            match = match.replaceFirst("<svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"")
+        }
         if (!match.contains("viewBox", ignoreCase = true)) {
-            return match.replaceFirst("<svg", "<svg viewBox=\"0 0 512 512\"")
+            match = match.replaceFirst("<svg", "<svg viewBox=\"0 0 512 512\"")
+        }
+        if (!Regex("width\\s*=", RegexOption.IGNORE_CASE).containsMatchIn(match.substringBefore(">"))) {
+            match = match.replaceFirst("<svg", "<svg width=\"512\" height=\"512\"")
         }
         return match
+    }
+
+    /**
+     * Embeds the built app's 1:1 SVG logo right inside index.html as the app icon favicon.
+     */
+    fun embedSvgIconIntoHtml(html: String, svg: String): String {
+        val b64 = Base64.encodeToString(svg.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val tag = """<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,$b64" />"""
+        return when {
+            html.contains("rel=\"icon\"", ignoreCase = true) -> html
+            html.contains("</head>", ignoreCase = true) ->
+                html.replaceFirst(Regex("</head>", RegexOption.IGNORE_CASE), "  $tag\n</head>")
+            else -> "$tag\n$html"
+        }
     }
 
     /**
@@ -276,6 +304,11 @@ class ProjectBuilderEngine(private val context: Context) {
                 if (opens != closes) {
                     issues.add(ValidationIssue(file.path, "Unbalanced <script> tags ($opens open vs $closes close)."))
                 }
+                val sOpens = Regex("<style\\b", RegexOption.IGNORE_CASE).findAll(file.content).count()
+                val sCloses = Regex("</style>", RegexOption.IGNORE_CASE).findAll(file.content).count()
+                if (sOpens != sCloses) {
+                    issues.add(ValidationIssue(file.path, "Unbalanced <style> tags ($sOpens open vs $sCloses close)."))
+                }
                 if (!file.content.contains("</html>", ignoreCase = true)) {
                     issues.add(ValidationIssue(file.path, "HTML file looks truncated (missing </html>)."))
                 }
@@ -285,7 +318,7 @@ class ProjectBuilderEngine(private val context: Context) {
                     issues.add(ValidationIssue(file.path, "AndroidManifest.xml missing root <manifest> tags."))
                 }
             }
-            if (lower.endsWith(".kt") || lower.endsWith(".java") || lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".swift") || lower.endsWith(".dart") || lower.endsWith(".cs") || lower.endsWith(".cpp")) {
+            if (lower.endsWith(".kt") || lower.endsWith(".java") || lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".swift") || lower.endsWith(".dart") || lower.endsWith(".cs") || lower.endsWith(".cpp") || lower.endsWith(".rs") || lower.endsWith(".go")) {
                 val openB = file.content.count { it == '{' }
                 val closeB = file.content.count { it == '}' }
                 if (openB != closeB) {

@@ -523,6 +523,131 @@ class AiProviderRepository {
         }
     }
 
+    /**
+     * Resilient AI call designed to survive HTTP 503 (overloaded), 429 (rate limit),
+     * 500/502/504, timeouts, token-limit caps, and empty responses automatically!
+     * 1) Retries transient failures with short exponential backoff on the active model.
+     * 2) Automatically degrades maxTokens if a model rejects large output limits.
+     * 3) Automatically rotates latest → older working models on the SAME API key.
+     * 4) Automatically fails over to other enabled API keys if available.
+     */
+    suspend fun callWithResilience(
+        primaryEntry: ApiKeyEntry,
+        allEntries: List<ApiKeyEntry>,
+        systemPrompt: String,
+        userPrompt: String,
+        overrideModel: String? = null,
+        imageBase64: String? = null,
+        maxTokens: Int = 8192,
+        onStatus: (String) -> Unit = {}
+    ): AiResponse = withContext(Dispatchers.IO) {
+        val orderedKeys = buildList {
+            add(primaryEntry)
+            allEntries.filter {
+                it.id != primaryEntry.id && it.enabled &&
+                    (it.apiKey.isNotBlank() || it.customEndpointUrl.isNotBlank())
+            }.forEach { add(it) }
+        }
+
+        var lastError: Throwable = IllegalStateException("No AI model responded.")
+
+        for ((keyIdx, entry) in orderedKeys.withIndex()) {
+            val startModel = if (keyIdx == 0 && !overrideModel.isNullOrBlank()) {
+                overrideModel
+            } else {
+                entry.model.ifBlank { entry.provider.defaultModel }
+            }
+
+            // Build candidate list: connected model FIRST, then latest → older alternatives of this provider
+            val fallbackModels = if (entry.provider == ProviderType.CUSTOM) {
+                listOf(startModel)
+            } else {
+                val live = runCatching { fetchRawModelIds(entry.provider, entry.apiKey.trim()) }
+                    .getOrDefault(emptyList())
+                val sorted = buildLatestFirstCandidates(entry.provider, live)
+                val pool = linkedSetOf<String>()
+                pool.add(startModel)
+                sorted.forEach { pool.add(it) }
+                pool.toList().take(7)
+            }
+
+            for ((mIdx, modelId) in fallbackModels.withIndex()) {
+                val maxAttempts = if (mIdx == 0) 2 else 1
+                var currentTokens = maxTokens
+
+                for (attempt in 1..maxAttempts) {
+                    try {
+                        if (mIdx > 0 && attempt == 1) {
+                            onStatus("Switching to fallback model: $modelId...")
+                        } else if (attempt > 1) {
+                            val waitMs = 1800L * attempt
+                            onStatus("Server busy (${entry.provider.displayName}) — retrying in ${waitMs / 1000}s...")
+                            kotlinx.coroutines.delay(waitMs)
+                        }
+
+                        val res = callSingle(
+                            entry = entry,
+                            systemPrompt = systemPrompt,
+                            userPrompt = userPrompt,
+                            overrideModel = modelId,
+                            imageBase64 = imageBase64,
+                            maxTokens = currentTokens
+                        )
+                        return@withContext if (mIdx > 0 || keyIdx > 0) {
+                            res.copy(modelLabel = "${entry.provider.displayName} · $modelId")
+                        } else {
+                            res
+                        }
+                    } catch (err: Exception) {
+                        lastError = err
+                        val msg = err.message.orEmpty()
+                        val isAuthFail = msg.contains("HTTP 401") ||
+                            msg.contains("API_KEY_INVALID", true) ||
+                            msg.contains("invalid_api_key", true)
+                        if (isAuthFail) break // Move directly to next API key
+
+                        val isTokenCap = msg.contains("HTTP 400") && (
+                            msg.contains("max_tokens", true) ||
+                                msg.contains("maxOutputTokens", true) ||
+                                msg.contains("max_completion_tokens", true) ||
+                                msg.contains("token", true)
+                            )
+                        if (isTokenCap && currentTokens > 4096) {
+                            currentTokens = 4096
+                            onStatus("Adjusting output limit for $modelId...")
+                            val retryRes = runCatching {
+                                callSingle(entry, systemPrompt, userPrompt, modelId, imageBase64, currentTokens)
+                            }.getOrNull()
+                            if (retryRes != null) return@withContext retryRes
+                        }
+
+                        val isRetryable = msg.contains("HTTP 503") ||
+                            msg.contains("HTTP 429") ||
+                            msg.contains("HTTP 500") ||
+                            msg.contains("HTTP 502") ||
+                            msg.contains("HTTP 504") ||
+                            msg.contains("overloaded", true) ||
+                            msg.contains("UNAVAILABLE", true) ||
+                            msg.contains("timeout", true) ||
+                            msg.contains("empty text", true) ||
+                            err is java.io.IOException
+
+                        if (!isRetryable) {
+                            // e.g. 404 model not found / 403 model restricted — try next model immediately
+                            break
+                        }
+                        if (attempt == maxAttempts && mIdx < fallbackModels.lastIndex) {
+                            val code = Regex("HTTP \\d{3}").find(msg)?.value ?: "busy"
+                            onStatus("$modelId ($code) — trying next available model...")
+                        }
+                    }
+                }
+            }
+        }
+
+        throw IllegalStateException("All connected models were temporarily unavailable. Last error: ${lastError.message}")
+    }
+
     suspend fun callLocalServer(
         endpointUrl: String,
         modelName: String,

@@ -101,6 +101,10 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
     val pendingCloud by vm.pendingCloudDecision.collectAsState()
     val isBuilding by vm.isBuilding.collectAsState()
     val currentBuildStatus by vm.currentBuildStatus.collectAsState()
+    val buildSteps by vm.buildSteps.collectAsState()
+    val livePlanText by vm.livePlanText.collectAsState()
+    val liveCodeFiles by vm.liveCodeFiles.collectAsState()
+    val activeCodeFileName by vm.activeCodeFileName.collectAsState()
     val lastResearch by vm.lastResearch.collectAsState()
 
     val chatMessages by vm.chatMessages.collectAsState()
@@ -274,6 +278,10 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             activeProject = activeProject,
                             isBuilding = isBuilding,
                             currentBuildStatus = currentBuildStatus,
+                            buildSteps = buildSteps,
+                            livePlanText = livePlanText,
+                            liveCodeFiles = liveCodeFiles,
+                            activeCodeFileName = activeCodeFileName,
                             lastResearch = lastResearch,
                             onSelectBuildType = vm::setBuildType,
                             onSelectDevice = vm::setTargetDevice,

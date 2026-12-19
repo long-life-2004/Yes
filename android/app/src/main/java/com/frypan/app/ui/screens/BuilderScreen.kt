@@ -7,36 +7,49 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PhoneIphone
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +74,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.frypan.app.data.model.BuildStepInfo
+import com.frypan.app.data.model.BuildStepState
 import com.frypan.app.data.model.BuildType
 import com.frypan.app.data.model.GeneratedProject
 import com.frypan.app.data.model.ProjectFile
@@ -79,6 +97,10 @@ fun BuilderScreen(
     activeProject: GeneratedProject?,
     isBuilding: Boolean,
     currentBuildStatus: String,
+    buildSteps: List<BuildStepInfo>,
+    livePlanText: String,
+    liveCodeFiles: List<ProjectFile>,
+    activeCodeFileName: String,
     lastResearch: List<ResearchResult>,
     onSelectBuildType: (BuildType) -> Unit,
     onSelectDevice: (TargetDevice) -> Unit,
@@ -103,6 +125,12 @@ fun BuilderScreen(
     }
     var showSvgPasteDialog by remember { mutableStateOf(false) }
     var svgPasteDraft by remember { mutableStateOf("") }
+    var showLiveCodeModal by remember { mutableStateOf(false) }
+    var showPlanBody by remember { mutableStateOf(true) }
+
+    val codeViewerFiles = remember(liveCodeFiles, activeProject?.files) {
+        if (liveCodeFiles.isNotEmpty()) liveCodeFiles else activeProject?.files.orEmpty()
+    }
 
     LazyColumn(
         modifier = modifier
@@ -112,7 +140,7 @@ fun BuilderScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Clean 2-step selector + Custom SVG Icon controls
+        // Clean unified selector for both Apps & Games + Custom 1:1 SVG Icon controls
         item {
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -171,11 +199,30 @@ fun BuilderScreen(
                         )
                     }
 
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = FryPanColors.SurfaceAlt,
+                        border = BorderStroke(1.dp, FryPanColors.BorderLight),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (buildType == BuildType.GAME) {
+                                "Game Engine / Language (auto): $autoDetectedStack"
+                            } else {
+                                "Auto Stack: $autoDetectedStack"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = FryPanColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+
                     OutlinedTextField(
                         value = customLogoPrompt,
                         onValueChange = onCustomLogoPromptChange,
-                        label = { Text("App icon SVG design (optional)", fontSize = 11.sp, color = FryPanColors.Black) },
-                        placeholder = { Text("Auto-designed in matching app colors — or add custom SVG", fontSize = 11.sp, color = FryPanColors.TextMuted) },
+                        label = { Text("1:1 SVG app logo prompt (optional)", fontSize = 11.sp, color = FryPanColors.Black) },
+                        placeholder = { Text("Auto-generated for every app — or upload/paste custom SVG", fontSize = 11.sp, color = FryPanColors.TextMuted) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -187,7 +234,6 @@ fun BuilderScreen(
                         )
                     )
 
-                    // Custom SVG Icon Upload / Paste Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -240,7 +286,7 @@ fun BuilderScreen(
                             ) {
                                 SvgPreviewBox(svg = customSvgIcon, size = 40.dp)
                                 Text(
-                                    "Custom SVG logo active",
+                                    "Custom 1:1 SVG logo active",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = FryPanColors.Black,
@@ -256,27 +302,74 @@ fun BuilderScreen(
             }
         }
 
-        // Single crisp live 1-line build status (NO verbose API/Backend/Frontend log dump!)
-        if (isBuilding || currentBuildStatus.isNotBlank()) {
+        // Live Step-by-Step Build Progress Card + </> Code Icon Button (opens Live Code Viewer!)
+        if (isBuilding || currentBuildStatus.isNotBlank() || buildSteps.isNotEmpty()) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = FryPanColors.SurfaceAlt,
                     border = BorderStroke(1.5.dp, FryPanColors.Black),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = currentBuildStatus.ifBlank { "Working..." },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FryPanColors.Black,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentBuildStatus.ifBlank { "Working..." },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = FryPanColors.Black,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isBuilding && activeCodeFileName.isNotBlank()) {
+                                    Text(
+                                        text = "Active: $activeCodeFileName",
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = FryPanColors.TextMuted
+                                    )
+                                }
+                            }
+
+                            // Clickable </> Code Icon to inspect live building & built code!
+                            if (codeViewerFiles.isNotEmpty() || isBuilding) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = FryPanColors.Black,
+                                    modifier = Modifier.clickable { showLiveCodeModal = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Code,
+                                            contentDescription = "View Live Code",
+                                            tint = FryPanColors.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        if (codeViewerFiles.isNotEmpty()) {
+                                            Text(
+                                                "${codeViewerFiles.size}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = FryPanColors.White
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         if (isBuilding) {
                             LinearProgressIndicator(
                                 modifier = Modifier.fillMaxWidth(),
@@ -284,12 +377,68 @@ fun BuilderScreen(
                                 trackColor = FryPanColors.BorderLight
                             )
                         }
+
+                        // Step-by-step live build checklist
+                        if (buildSteps.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                buildSteps.forEach { step ->
+                                    BuildStepRow(step = step)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Live Internet Research Sources (only shown when user toggled Research ON)
+        // Live Plan Card — visible immediately as soon as PLAN.md is built!
+        if (livePlanText.isNotBlank()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = FryPanColors.White,
+                    border = BorderStroke(1.5.dp, FryPanColors.Black),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showPlanBody = !showPlanBody },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                if (isBuilding) "LIVE PLAN — BUILDING FROM THIS PLAN" else "BUILD PLAN (PLAN.md)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                color = FryPanColors.Black
+                            )
+                            Icon(
+                                if (showPlanBody) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = "Toggle Plan",
+                                tint = FryPanColors.Black,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (showPlanBody) {
+                            HorizontalDivider(color = FryPanColors.BorderLight)
+                            Text(
+                                livePlanText.take(2600),
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                color = FryPanColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Internet Research Sources (only when Research toggle is ON)
         if (lastResearch.isNotEmpty()) {
             item {
                 Row(
@@ -319,7 +468,7 @@ fun BuilderScreen(
             }
         }
 
-        // Active Real Built Project — Live Preview First, Zero Fake Boilerplate!
+        // Active Real Built Project — 1:1 SVG Logo, Live Preview First, Direct Download Without GitHub!
         if (activeProject != null) {
             item {
                 Surface(
@@ -354,6 +503,9 @@ fun BuilderScreen(
                                         modifier = Modifier.padding(top = 2.dp)
                                     )
                                 }
+                            }
+                            IconButton(onClick = { showLiveCodeModal = true }) {
+                                Icon(Icons.Outlined.Code, "View project code", tint = FryPanColors.Black)
                             }
                         }
 
@@ -421,7 +573,7 @@ fun BuilderScreen(
                                     ) {
                                         Icon(Icons.Outlined.Image, null, tint = FryPanColors.Black, modifier = Modifier.size(17.dp))
                                         Spacer(Modifier.size(6.dp))
-                                        Text("Save SVG App Logo (1:1)", color = FryPanColors.Black, fontWeight = FontWeight.Bold)
+                                        Text("Save 1:1 SVG App Logo (.svg)", color = FryPanColors.Black, fontWeight = FontWeight.Bold)
                                     }
 
                                     OutlinedButton(
@@ -439,7 +591,7 @@ fun BuilderScreen(
                                     }
 
                                     Text(
-                                        "No GitHub required — files save directly into Downloads/FryPan/ on your phone.",
+                                        "No GitHub required — saves directly into Downloads/FryPan/ on your phone.",
                                         fontSize = 11.sp,
                                         color = FryPanColors.TextMuted
                                     )
@@ -527,7 +679,7 @@ fun BuilderScreen(
                                                 )
                                                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = FryPanColors.BorderLight)
                                                 Text(
-                                                    file.content.take(4500),
+                                                    file.content.take(5000),
                                                     fontSize = 11.sp,
                                                     fontFamily = FontFamily.Monospace,
                                                     lineHeight = 15.sp,
@@ -556,7 +708,7 @@ fun BuilderScreen(
                     ) {
                         Text("Build anything live.", fontSize = 17.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
                         Text(
-                            "Describe any simple or massive app or game below. Fry Pan plans PLAN.md & README.md, designs a custom SVG logo (or uses yours), builds your live app with zero color/UI limits, checks & fixes errors, and saves it straight to your phone without GitHub.",
+                            "Describe any simple or massive app or game below. Fry Pan creates PLAN.md, designs a 1:1 SVG logo, builds live step-by-step, auto-retries busy models (HTTP 503 safe), auto-fixes code errors, and lets you tap </> anytime to view live code.",
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                             color = FryPanColors.TextSecondary
@@ -565,6 +717,16 @@ fun BuilderScreen(
                 }
             }
         }
+    }
+
+    // Live Code Viewer Dialog — opens when user clicks the </> Code icon!
+    if (showLiveCodeModal) {
+        LiveCodeViewerDialog(
+            files = codeViewerFiles,
+            activeFileName = activeCodeFileName,
+            isBuilding = isBuilding,
+            onDismiss = { showLiveCodeModal = false }
+        )
     }
 
     if (showSvgPasteDialog) {
@@ -609,6 +771,238 @@ fun BuilderScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun BuildStepRow(step: BuildStepInfo) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        when (step.state) {
+            BuildStepState.PENDING -> Icon(
+                Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = "Pending",
+                tint = FryPanColors.TextMuted,
+                modifier = Modifier.size(16.dp)
+            )
+            BuildStepState.ACTIVE -> CircularProgressIndicator(
+                modifier = Modifier.size(15.dp),
+                strokeWidth = 2.dp,
+                color = FryPanColors.Black
+            )
+            BuildStepState.RETRYING -> Icon(
+                Icons.Outlined.Refresh,
+                contentDescription = "Retrying",
+                tint = FryPanColors.Black,
+                modifier = Modifier.size(16.dp)
+            )
+            BuildStepState.FIXED -> Icon(
+                Icons.Outlined.AutoFixHigh,
+                contentDescription = "Auto-fixed",
+                tint = FryPanColors.Black,
+                modifier = Modifier.size(16.dp)
+            )
+            BuildStepState.DONE -> Icon(
+                Icons.Outlined.CheckCircle,
+                contentDescription = "Done",
+                tint = FryPanColors.Black,
+                modifier = Modifier.size(16.dp)
+            )
+            BuildStepState.FAILED -> Icon(
+                Icons.Outlined.ErrorOutline,
+                contentDescription = "Failed",
+                tint = FryPanColors.Black,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "${step.index + 1}. ${step.title}",
+                fontSize = 11.sp,
+                fontWeight = if (step.state == BuildStepState.ACTIVE || step.state == BuildStepState.RETRYING || step.state == BuildStepState.DONE || step.state == BuildStepState.FIXED) FontWeight.Bold else FontWeight.Normal,
+                color = if (step.state == BuildStepState.PENDING) FryPanColors.TextMuted else FryPanColors.Black
+            )
+            if (step.detail.isNotBlank()) {
+                Text(
+                    text = step.detail,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = FryPanColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveCodeViewerDialog(
+    files: List<ProjectFile>,
+    activeFileName: String,
+    isBuilding: Boolean,
+    onDismiss: () -> Unit
+) {
+    var selectedPath by remember(files.size) {
+        mutableStateOf(
+            files.firstOrNull { it.path == activeFileName }?.path
+                ?: files.lastOrNull()?.path
+                ?: ""
+        )
+    }
+
+    LaunchedEffect(activeFileName, files.size) {
+        if (isBuilding && files.any { it.path == activeFileName }) {
+            selectedPath = activeFileName
+        } else if (selectedPath.isBlank() && files.isNotEmpty()) {
+            selectedPath = files.first().path
+        }
+    }
+
+    val currentFile = files.firstOrNull { it.path == selectedPath } ?: files.firstOrNull()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.86f)
+                .navigationBarsPadding(),
+            shape = RoundedCornerShape(16.dp),
+            color = FryPanColors.White,
+            border = BorderStroke(2.dp, FryPanColors.Black)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(FryPanColors.Black)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Outlined.Code, null, tint = FryPanColors.White, modifier = Modifier.size(18.dp))
+                        Column {
+                            Text(
+                                if (isBuilding) "Live Code (Building...)" else "Built Code (${files.size} files)",
+                                color = FryPanColors.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                            if (isBuilding && activeFileName.isNotBlank()) {
+                                Text(
+                                    "Writing: $activeFileName",
+                                    color = FryPanColors.SurfaceMuted,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, "Close", tint = FryPanColors.White)
+                    }
+                }
+
+                if (files.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (isBuilding) {
+                                CircularProgressIndicator(color = FryPanColors.Black)
+                                Text("Generating first file ($activeFileName)...", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                            } else {
+                                Text("No built code yet.", fontSize = 13.sp, color = FryPanColors.TextSecondary)
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        files.forEach { f ->
+                            val isSelected = f.path == currentFile?.path
+                            val isNow = isBuilding && f.path == activeFileName
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) FryPanColors.Black else FryPanColors.SurfaceAlt,
+                                border = BorderStroke(1.dp, FryPanColors.Black),
+                                modifier = Modifier.clickable { selectedPath = f.path }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isNow) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .background(if (isSelected) FryPanColors.White else FryPanColors.Black, CircleShape)
+                                        )
+                                    }
+                                    Text(
+                                        f.path.substringAfterLast('/'),
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) FryPanColors.White else FryPanColors.Black
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = FryPanColors.BorderLight)
+
+                    currentFile?.let { file ->
+                        Text(
+                            "${file.path}  (${file.content.length} chars)",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = FryPanColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(FryPanColors.SurfaceAlt)
+                                .verticalScroll(rememberScrollState())
+                                .horizontalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = file.content,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = FryPanColors.Black
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

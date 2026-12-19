@@ -150,6 +150,22 @@ data class ProjectFile(
     val content: String
 )
 
+enum class BuildStepState {
+    PENDING,
+    ACTIVE,
+    RETRYING,
+    FIXED,
+    DONE,
+    FAILED
+}
+
+data class BuildStepInfo(
+    val index: Int,
+    val title: String,
+    val detail: String = "",
+    val state: BuildStepState = BuildStepState.PENDING
+)
+
 @Serializable
 data class GeneratedProject(
     val id: String,
