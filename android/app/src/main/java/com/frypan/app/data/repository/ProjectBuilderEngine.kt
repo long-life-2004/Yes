@@ -636,13 +636,29 @@ class ProjectBuilderEngine(private val context: Context) {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val safeName = slugify(project.name)
         val zipFile = File(dir, "$safeName.zip")
+        val seenEntries = mutableSetOf<String>()
         ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
             project.files.forEach { file ->
-                zos.putNextEntry(ZipEntry(file.path))
+                val cleanPath = file.path
+                    .replace('\\', '/')
+                    .trim()
+                    .removePrefix("/")
+                    .split("/")
+                    .filter { it.isNotBlank() && it != "." && it != ".." }
+                    .joinToString("/")
+                if (cleanPath.isBlank() || !seenEntries.add(cleanPath)) return@forEach
+                zos.putNextEntry(ZipEntry(cleanPath))
                 zos.write(file.content.toByteArray(Charsets.UTF_8))
                 zos.closeEntry()
             }
+            if (seenEntries.isEmpty()) {
+                val fallback = "# ${project.name}\n\n${project.prompt}\n"
+                zos.putNextEntry(ZipEntry("README.md"))
+                zos.write(fallback.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
         }
+        check(zipFile.exists() && zipFile.length() > 0L) { "Generated ZIP file was empty." }
         zipFile
     }
 

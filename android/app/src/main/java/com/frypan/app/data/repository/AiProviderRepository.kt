@@ -221,6 +221,19 @@ class AiProviderRepository {
                 "meta-llama/llama-3.3-70b-instruct:free",
                 "qwen/qwen-2.5-coder-32b-instruct:free"
             )
+            ProviderType.FREEPI -> listOf(
+                "deepseek-v4.1-flash",
+                "particle",
+                "glm-5.3-flash",
+                "gpt-oss-20b",
+                "hy4-flash",
+                "qwen3.7-flash",
+                "ling-3.1-flash",
+                "gpt-6.3-astra",
+                "gemini-4-neon",
+                "kimi-k3.1-pro",
+                "deepseek-v4-pro"
+            )
             ProviderType.CUSTOM -> emptyList()
         }
 
@@ -345,6 +358,15 @@ class AiProviderRepository {
                 }
                 if (s.endsWith(":free")) versionScore += 120L // Slight bump so free-tier OpenRouter keys connect cleanly on newest free model
             }
+            ProviderType.FREEPI -> when {
+                s.contains("gpt-6.3") -> 6300L
+                s.contains("gpt-6.2") -> 6200L
+                s.contains("gemini-4-neon") -> 6100L
+                s.contains("deepseek-v4.1-flash") -> 6000L
+                s.contains("particle") -> 5950L
+                s.contains("glm-5.3-flash") -> 5900L
+                else -> 4500L
+            }
             ProviderType.CUSTOM -> versionScore = 0L
         }
 
@@ -409,6 +431,10 @@ class AiProviderRepository {
                     if (provider == ProviderType.OPENROUTER) {
                         header("HTTP-Referer", "https://github.com/long-life-2004/Yes")
                         header("X-Title", "Fry Pan AI App Builder")
+                    }
+                    if (provider == ProviderType.FREEPI) {
+                        header("x-session-id", java.util.UUID.randomUUID().toString())
+                        header("x-client-version", FreepiRepository.CLI_VERSION)
                     }
                 }
                 .get()
@@ -485,6 +511,10 @@ class AiProviderRepository {
                             if (provider == ProviderType.OPENROUTER) {
                                 header("HTTP-Referer", "https://github.com/long-life-2004/Yes")
                                 header("X-Title", "Fry Pan AI App Builder")
+                            }
+                            if (provider == ProviderType.FREEPI) {
+                                header("x-session-id", java.util.UUID.randomUUID().toString())
+                                header("x-client-version", FreepiRepository.CLI_VERSION)
                             }
                         }
                         .post(body.toString().toRequestBody(jsonMedia))
@@ -787,6 +817,14 @@ class AiProviderRepository {
         if (entry.provider == ProviderType.OPENROUTER) {
             rb.header("HTTP-Referer", "https://github.com/long-life-2004/Yes")
             rb.header("X-Title", "Fry Pan AI App Builder")
+        }
+        if (entry.provider == ProviderType.FREEPI) {
+            rb.header("x-session-id", java.util.UUID.randomUUID().toString())
+            rb.header("x-client-version", FreepiRepository.CLI_VERSION)
+        }
+        if (entry.provider == ProviderType.FREEPI) {
+            rb.header("x-session-id", java.util.UUID.randomUUID().toString())
+            rb.header("x-client-version", FreepiRepository.CLI_VERSION)
         }
 
         client.newCall(rb.build()).execute().use { resp ->

@@ -101,6 +101,8 @@ fun FryPanDrawerContent(
             DrawerItem("Coding AI Playground", Icons.Outlined.Code, currentScreen == AppScreen.PLAYGROUND) { onNavigate(AppScreen.PLAYGROUND) }
             DrawerItem("AI Chat", Icons.Outlined.ChatBubbleOutline, currentScreen == AppScreen.CHAT) { onNavigate(AppScreen.CHAT) }
             DrawerItem("Projects ($projectCount)", Icons.Outlined.FolderOpen, currentScreen == AppScreen.PROJECTS) { onNavigate(AppScreen.PROJECTS) }
+            DrawerItem("Freepi AI Hub (Free)", Icons.Outlined.CloudDownload, currentScreen == AppScreen.FREEPI) { onNavigate(AppScreen.FREEPI) }
+            DrawerItem("GitHub Plugin (.APK)", Icons.Outlined.Build, currentScreen == AppScreen.GITHUB_PLUGIN) { onNavigate(AppScreen.GITHUB_PLUGIN) }
             DrawerItem("HF Model Hub ($downloadCount)", Icons.Outlined.CloudDownload, currentScreen == AppScreen.DOWNLOADS) { onNavigate(AppScreen.DOWNLOADS) }
 
             HorizontalDivider(thickness = 1.dp, color = FryPanColors.BorderLight, modifier = Modifier.padding(vertical = 4.dp))
@@ -115,8 +117,8 @@ fun FryPanDrawerContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text("Fry Pan v1.0.0", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
-                        Text("Local-first · Android / iOS / Both", fontSize = 11.sp, color = FryPanColors.TextSecondary)
+                        Text("Fry Pan v1.6.0", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                        Text("Freepi · GitHub Plugin · 7 AI Tools", fontSize = 11.sp, color = FryPanColors.TextSecondary)
                     }
                 }
             }

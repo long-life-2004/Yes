@@ -16,7 +16,9 @@ import com.frypan.app.data.model.BuildStepState
 import com.frypan.app.data.model.BuildType
 import com.frypan.app.data.model.ChatMessage
 import com.frypan.app.data.model.DownloadStatus
+import com.frypan.app.data.model.FreepiModelInfo
 import com.frypan.app.data.model.GeneratedProject
+import com.frypan.app.data.model.GithubRepoInfo
 import com.frypan.app.data.model.HuggingFaceFile
 import com.frypan.app.data.model.HuggingFaceModel
 import com.frypan.app.data.model.LocalModelDownload
@@ -26,9 +28,13 @@ import com.frypan.app.data.model.ProviderType
 import com.frypan.app.data.model.ResearchResult
 import com.frypan.app.data.model.SelectedModelRef
 import com.frypan.app.data.model.TargetDevice
+import com.frypan.app.data.repository.AgentToolEngine
 import com.frypan.app.data.repository.AiProviderRepository
 import com.frypan.app.data.repository.DetectionResult
 import com.frypan.app.data.repository.FileAnalyzerEngine
+import com.frypan.app.data.repository.FreepiDeviceCode
+import com.frypan.app.data.repository.FreepiRepository
+import com.frypan.app.data.repository.GithubPluginRepository
 import com.frypan.app.data.repository.HuggingFaceRepository
 import com.frypan.app.data.repository.ProjectBuilderEngine
 import com.frypan.app.data.repository.ResearchRepository
@@ -48,6 +54,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val aiRepo = AiProviderRepository()
     private val researchRepo = ResearchRepository()
     private val hfRepo = HuggingFaceRepository()
+    private val freepiRepo = FreepiRepository()
+    private val githubPluginRepo = GithubPluginRepository()
+    private val toolEngine = AgentToolEngine()
     private val builderEngine = ProjectBuilderEngine(appCtx)
     private val fileAnalyzer = FileAnalyzerEngine(appCtx)
 
@@ -80,6 +89,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _githubRepo = MutableStateFlow(prefs.getGithubRepo())
     val githubRepo: StateFlow<String> = _githubRepo.asStateFlow()
+
+    private val _githubAutoBuildApk = MutableStateFlow(prefs.getGithubAutoBuildApk())
+    val githubAutoBuildApk: StateFlow<Boolean> = _githubAutoBuildApk.asStateFlow()
+
+    private val _githubRepos = MutableStateFlow<List<GithubRepoInfo>>(emptyList())
+    val githubRepos: StateFlow<List<GithubRepoInfo>> = _githubRepos.asStateFlow()
+
+    private val _githubPluginBusy = MutableStateFlow(false)
+    val githubPluginBusy: StateFlow<Boolean> = _githubPluginBusy.asStateFlow()
+
+    private val _githubPluginStatus = MutableStateFlow("")
+    val githubPluginStatus: StateFlow<String> = _githubPluginStatus.asStateFlow()
+
+    private val _latestGithubApkUrl = MutableStateFlow<String?>(null)
+    val latestGithubApkUrl: StateFlow<String?> = _latestGithubApkUrl.asStateFlow()
+
+    // Freepi AI Hub (zero-API-key GitHub device code + guest session)
+    private val _freepiToken = MutableStateFlow(prefs.getFreepiToken())
+    val freepiToken: StateFlow<String> = _freepiToken.asStateFlow()
+
+    private val _freepiModel = MutableStateFlow(prefs.getFreepiModel())
+    val freepiModel: StateFlow<String> = _freepiModel.asStateFlow()
+
+    private val _freepiPendingDevice = MutableStateFlow<FreepiDeviceCode?>(null)
+    val freepiPendingDevice: StateFlow<FreepiDeviceCode?> = _freepiPendingDevice.asStateFlow()
+
+    private val _freepiAuthBusy = MutableStateFlow(false)
+    val freepiAuthBusy: StateFlow<Boolean> = _freepiAuthBusy.asStateFlow()
+
+    private val _freepiAuthStatus = MutableStateFlow("")
+    val freepiAuthStatus: StateFlow<String> = _freepiAuthStatus.asStateFlow()
+
+    // AI Capabilities & Customization
+    private val _reasoningMode = MutableStateFlow(prefs.getReasoningMode())
+    val reasoningMode: StateFlow<Boolean> = _reasoningMode.asStateFlow()
+
+    private val _structuredJsonMode = MutableStateFlow(prefs.getStructuredJsonMode())
+    val structuredJsonMode: StateFlow<Boolean> = _structuredJsonMode.asStateFlow()
+
+    private val _temperature = MutableStateFlow(prefs.getTemperature())
+    val temperature: StateFlow<Float> = _temperature.asStateFlow()
 
     // Simple 2-step selections (no manual language selection needed!)
     private val _selectedBuildType = MutableStateFlow(BuildType.APPLICATION)
@@ -164,6 +214,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (completed != null) {
                     _projects.value = db.getProjects()
                     _activeProject.value = completed
+                    // Auto-push & generate real direct .APK download link if GitHub Plugin auto-build is enabled!
+                    if (_githubAutoBuildApk.value && _githubToken.value.isNotBlank() && _githubRepo.value.isNotBlank()) {
+                        buildProjectApkOnGithub(completed)
+                    }
                 }
             }
         }
@@ -564,24 +618,216 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val token = _githubToken.value
         val repo = _githubRepo.value
         if (token.isBlank() || repo.isBlank()) {
-            _statusToast.value = "Add GitHub Token & Repo (owner/repo) in Settings to generate a real .APK link."
-            _screen.value = AppScreen.SETTINGS
+            _statusToast.value = "Connect a GitHub repo in GitHub Plugin to get a real direct .APK download link!"
+            _screen.value = AppScreen.GITHUB_PLUGIN
             return
         }
         viewModelScope.launch {
             _localBuilding.value = true
+            _githubPluginBusy.value = true
             runCatching {
-                builderEngine.pushProjectToGithubAndBuildApk(token, repo, project)
-            }.onSuccess { (repoUrl, releaseUrl) ->
-                val updated = project.copy(repoUrl = repoUrl, apkUrl = releaseUrl)
+                githubPluginRepo.pushAndBuildReleaseApk(token, repo, project) { msg ->
+                    _githubPluginStatus.value = msg
+                    _statusToast.value = msg
+                }
+            }.onSuccess { res ->
+                val bestApk = res.directApkUrl ?: res.releaseUrl
+                val updated = project.copy(repoUrl = res.repoUrl, apkUrl = bestApk)
                 db.saveProject(updated)
                 _projects.value = db.getProjects()
                 _activeProject.value = updated
-                _statusToast.value = "APK build started on GitHub!"
+                _latestGithubApkUrl.value = res.directApkUrl
+                _githubPluginStatus.value = if (res.directApkUrl != null) {
+                    "Real APK ready! Direct link attached to project."
+                } else {
+                    "Pushed to GitHub! APK is building — check Release link."
+                }
+                _statusToast.value = _githubPluginStatus.value
             }.onFailure {
+                _githubPluginStatus.value = "GitHub error: ${it.message}"
                 _statusToast.value = "GitHub error: ${it.message}"
             }
+            _githubPluginBusy.value = false
             _localBuilding.value = false
+        }
+    }
+
+    // ---- Freepi AI Hub (free-pi-cli / freepi.ai) ----
+    fun startFreepiGithubLogin() {
+        viewModelScope.launch {
+            _freepiAuthBusy.value = true
+            _freepiAuthStatus.value = "Requesting GitHub device code from freepi.ai..."
+            runCatching { freepiRepo.startGithubDeviceLogin() }
+                .onSuccess { code ->
+                    _freepiPendingDevice.value = code
+                    _freepiAuthStatus.value = "Tap 'Copy & Open GitHub', approve ${code.userCode}, then tap 'Verify'."
+                }
+                .onFailure { _freepiAuthStatus.value = "Login failed: ${it.message}" }
+            _freepiAuthBusy.value = false
+        }
+    }
+
+    fun checkFreepiDeviceApproval() {
+        val pending = _freepiPendingDevice.value ?: return
+        viewModelScope.launch {
+            _freepiAuthBusy.value = true
+            runCatching { freepiRepo.pollDeviceToken(pending.deviceCode) }
+                .onSuccess { auth ->
+                    if (auth == null) {
+                        _freepiAuthStatus.value = "Still waiting for approval on GitHub — approve the code then tap Verify again."
+                    } else {
+                        saveFreepiConnection(auth.token, _freepiModel.value, auth.label)
+                        _freepiPendingDevice.value = null
+                    }
+                }
+                .onFailure { _freepiAuthStatus.value = "Verify error: ${it.message}" }
+            _freepiAuthBusy.value = false
+        }
+    }
+
+    fun startFreepiGuestTrial() {
+        viewModelScope.launch {
+            _freepiAuthBusy.value = true
+            _freepiAuthStatus.value = "Starting Freepi guest trial..."
+            runCatching { freepiRepo.startGuestTrial() }
+                .onSuccess { auth -> saveFreepiConnection(auth.token, _freepiModel.value, auth.label) }
+                .onFailure { _freepiAuthStatus.value = it.message ?: "Guest trial unavailable." }
+            _freepiAuthBusy.value = false
+        }
+    }
+
+    fun signOutFreepi() {
+        prefs.saveFreepiToken("")
+        _freepiToken.value = ""
+        _freepiPendingDevice.value = null
+        val remaining = _apiKeys.value.filterNot { it.provider == ProviderType.FREEPI }
+        prefs.saveApiKeys(remaining)
+        _apiKeys.value = remaining
+        _freepiAuthStatus.value = "Signed out of Freepi."
+    }
+
+    fun selectFreepiModel(model: FreepiModelInfo) {
+        _freepiModel.value = model.id
+        prefs.saveFreepiModel(model.id)
+        if (_freepiToken.value.isNotBlank()) {
+            saveFreepiConnection(_freepiToken.value, model.id, "Freepi · ${model.name}")
+            _statusToast.value = "Active model: ${model.name} (${model.multiplier})"
+        } else {
+            _statusToast.value = "Selected ${model.name}. Tap GitHub Login or Guest Trial above to connect!"
+        }
+    }
+
+    private fun saveFreepiConnection(token: String, modelId: String, label: String) {
+        _freepiToken.value = token
+        _freepiModel.value = modelId
+        prefs.saveFreepiToken(token)
+        prefs.saveFreepiModel(modelId)
+        val existing = _apiKeys.value.filterNot { it.provider == ProviderType.FREEPI }
+        val entry = ApiKeyEntry(
+            id = "freepi-session",
+            provider = ProviderType.FREEPI,
+            apiKey = token,
+            label = label,
+            model = modelId,
+            availableModels = FreepiRepository.CATALOG.map { it.id },
+            enabled = true
+        )
+        val updated = listOf(entry) + existing
+        prefs.saveApiKeys(updated)
+        _apiKeys.value = updated
+        selectModel(SelectedModelRef(mode = "api", entryId = entry.id, modelName = modelId, label = "Freepi: $modelId"))
+        _freepiAuthStatus.value = "Connected! Using $modelId"
+    }
+
+    // ---- GitHub Plugin (browse/create repos + auto-APK) ----
+    fun saveGithubTokenAndLoadRepos(token: String) {
+        _githubToken.value = token
+        prefs.saveGithubToken(token)
+        viewModelScope.launch {
+            _githubPluginBusy.value = true
+            _githubPluginStatus.value = "Loading your GitHub repositories..."
+            runCatching { githubPluginRepo.fetchUserRepos(token) }
+                .onSuccess { list ->
+                    _githubRepos.value = list
+                    _githubPluginStatus.value = "Loaded ${list.size} repos. Tap any repo below to connect!"
+                }
+                .onFailure { _githubPluginStatus.value = it.message ?: "Failed to load repos." }
+            _githubPluginBusy.value = false
+        }
+    }
+
+    fun selectGithubRepo(repo: GithubRepoInfo) {
+        _githubRepo.value = repo.fullName
+        prefs.saveGithubRepo(repo.fullName)
+        _githubPluginStatus.value = "Connected to ${repo.fullName} — auto-APK enabled!"
+        refreshLatestGithubApk()
+    }
+
+    fun createGithubRepo(name: String, isPrivate: Boolean) {
+        val token = _githubToken.value
+        if (token.isBlank()) return
+        viewModelScope.launch {
+            _githubPluginBusy.value = true
+            _githubPluginStatus.value = "Creating GitHub repo $name..."
+            runCatching { githubPluginRepo.createRepo(token, name, isPrivate) }
+                .onSuccess { repo ->
+                    _githubRepos.value = listOf(repo) + _githubRepos.value
+                    _githubRepo.value = repo.fullName
+                    prefs.saveGithubRepo(repo.fullName)
+                    _githubPluginStatus.value = "Created & connected ${repo.fullName}!"
+                }
+                .onFailure { _githubPluginStatus.value = it.message ?: "Could not create repo." }
+            _githubPluginBusy.value = false
+        }
+    }
+
+    fun toggleGithubAutoApk(enabled: Boolean) {
+        _githubAutoBuildApk.value = enabled
+        prefs.saveGithubAutoBuildApk(enabled)
+    }
+
+    fun refreshLatestGithubApk() {
+        val repo = _githubRepo.value
+        if (repo.isBlank()) return
+        viewModelScope.launch {
+            val url = githubPluginRepo.fetchLatestApkUrl(_githubToken.value, repo)
+            _latestGithubApkUrl.value = url
+            _githubPluginStatus.value = if (url != null) "Found latest real .APK release!" else "No .APK release yet — build an app to generate one."
+        }
+    }
+
+    // ---- AI Capabilities (7 features: Reasoning, Coding, Tools, Web Search, Python, JSON, Fine-Tuning) ----
+    fun toggleReasoningMode(enabled: Boolean) {
+        _reasoningMode.value = enabled
+        prefs.saveReasoningMode(enabled)
+    }
+
+    fun toggleStructuredJsonMode(enabled: Boolean) {
+        _structuredJsonMode.value = enabled
+        prefs.saveStructuredJsonMode(enabled)
+    }
+
+    fun setTemperature(temp: Float) {
+        val clamped = temp.coerceIn(0f, 1.5f)
+        _temperature.value = clamped
+        prefs.saveTemperature(clamped)
+    }
+
+    fun exportFinetuneDatasetJsonl() {
+        viewModelScope.launch {
+            runCatching {
+                val jsonl = toolEngine.buildFinetuneJsonl(_systemPrompt.value, _chatMessages.value, _projects.value)
+                check(jsonl.isNotBlank()) { "Chat or build at least 1 app first to export training data." }
+                builderEngine.saveToPhoneDownloads(
+                    "frypan-finetune-dataset.jsonl",
+                    jsonl.toByteArray(Charsets.UTF_8),
+                    "application/jsonl"
+                )
+            }.onSuccess { path ->
+                _statusToast.value = "Saved Fine-Tuning JSONL to $path"
+            }.onFailure {
+                _statusToast.value = "Export failed: ${it.message}"
+            }
         }
     }
 

@@ -10,10 +10,14 @@
 </p>
 
 ## Direct APK Download (GitHub)
-- **Latest Release APK (v1.5.0):** `https://github.com/long-life-2004/Yes/releases/download/fry-pan-v1.5.0/FryPan-v1.5.0.apk`
+- **Latest Release APK (v1.6.0):** `https://github.com/long-life-2004/Yes/releases/download/fry-pan-v1.6.0/FryPan-v1.6.0.apk`
 - **Releases Page:** `https://github.com/long-life-2004/Yes/releases/latest`
 
-## Key Features
+## Key Features (v1.6.0)
+- **Freepi AI Hub (`https://freepi.ai/models`)**: In-app **GitHub Device Code** & **Guest Trial** login (zero API key required!) with the verified 34-model catalog: **DeepSeek V4.1 Flash (FREE ∞)**, **Particle-1 (FREE ∞)**, **GLM 5.3 Flash (FREE ∞)**, **Free Daily** models, **GPT-6.3 Astra** (credits), and **Defense / Uncensored** models (credits, authorized security work). Bundled `free-pi-cli@0.6.41` in `backend/`. (Note: `Claude Fable 5.2` is not currently listed on `freepi.ai/models`.)
+- **GitHub Plugin**: Browse & tap ANY of your GitHub repos (or create a brand-new repo from inside Fry Pan!), enable auto-build `.APK`, and automatically receive a real direct `.apk` Release download link on every build or upgrade.
+- **7 AI Capabilities**: Advanced Reasoning mode, Programming & Coding, Function Calling / Tools, Web Search Agent, Python Execution (`POST /api/tools/python`), Structured JSON Output, and Fine-Tuning `.jsonl` dataset export (`Downloads/FryPan/frypan-finetune-dataset.jsonl`).
+- **Hardened ZIP Export**: Safe entry normalization & deduplication in `exportProjectZip()`.
 - **3-Mode Workspace**:
   - **Application Builder** & **Game Builder** with pre-build selection (`App` / `Game`, `Android` / `iOS` / `Both`, all languages & frameworks: Kotlin, Java, Jetpack Compose/XML, SDK/JDK/NDK, C++, Flutter/Dart, React Native, .NET MAUI, HTML/CSS/JS, TypeScript, GDScript/Godot, C#, Python, Swift, Objective-C, Native & custom).
   - **Coding AI Playground** with live HTML/JS/Canvas WebView preview & code editor.

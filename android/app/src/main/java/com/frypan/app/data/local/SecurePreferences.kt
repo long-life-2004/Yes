@@ -70,6 +70,24 @@ class SecurePreferences(context: Context) {
     fun getGithubRepo(): String = prefs.getString(KEY_GITHUB_REPO, "") ?: ""
     fun saveGithubRepo(repo: String) = prefs.edit().putString(KEY_GITHUB_REPO, repo.trim()).apply()
 
+    fun getGithubAutoBuildApk(): Boolean = prefs.getBoolean(KEY_GITHUB_AUTO_APK, true)
+    fun saveGithubAutoBuildApk(enabled: Boolean) = prefs.edit().putBoolean(KEY_GITHUB_AUTO_APK, enabled).apply()
+
+    fun getFreepiToken(): String = prefs.getString(KEY_FREEPI_TOKEN, "") ?: ""
+    fun saveFreepiToken(token: String) = prefs.edit().putString(KEY_FREEPI_TOKEN, token.trim()).apply()
+
+    fun getFreepiModel(): String = prefs.getString(KEY_FREEPI_MODEL, "deepseek-v4.1-flash") ?: "deepseek-v4.1-flash"
+    fun saveFreepiModel(modelId: String) = prefs.edit().putString(KEY_FREEPI_MODEL, modelId.trim()).apply()
+
+    fun getStructuredJsonMode(): Boolean = prefs.getBoolean(KEY_JSON_MODE, false)
+    fun saveStructuredJsonMode(enabled: Boolean) = prefs.edit().putBoolean(KEY_JSON_MODE, enabled).apply()
+
+    fun getReasoningMode(): Boolean = prefs.getBoolean(KEY_REASONING_MODE, true)
+    fun saveReasoningMode(enabled: Boolean) = prefs.edit().putBoolean(KEY_REASONING_MODE, enabled).apply()
+
+    fun getTemperature(): Float = prefs.getFloat(KEY_TEMPERATURE, 0.35f)
+    fun saveTemperature(value: Float) = prefs.edit().putFloat(KEY_TEMPERATURE, value.coerceIn(0f, 1.5f)).apply()
+
     companion object {
         const val MAX_SYSTEM_PROMPT_WORDS = 10000
         private const val KEY_API_KEYS = "api_keys"
@@ -79,6 +97,12 @@ class SecurePreferences(context: Context) {
         private const val KEY_LOCAL_INFERENCE_URL = "local_inference_url"
         private const val KEY_GITHUB_TOKEN = "github_token"
         private const val KEY_GITHUB_REPO = "github_repo"
+        private const val KEY_GITHUB_AUTO_APK = "github_auto_apk"
+        private const val KEY_FREEPI_TOKEN = "freepi_token"
+        private const val KEY_FREEPI_MODEL = "freepi_model"
+        private const val KEY_JSON_MODE = "json_mode"
+        private const val KEY_REASONING_MODE = "reasoning_mode"
+        private const val KEY_TEMPERATURE = "temperature"
 
         const val DEFAULT_SYSTEM_PROMPT =
             "You are Fry Pan, an expert full-stack AI App & Game Builder, Coding Playground assistant, and software architect. " +

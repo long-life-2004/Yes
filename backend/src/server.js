@@ -283,6 +283,64 @@ app.post('/api/projects/:id/github-apk', async (req, res) => {
   }
 });
 
+// ---- Freepi AI Hub (free-pi-cli / https://freepi.ai/models) ----
+app.get('/api/freepi/models', (_req, res) => {
+  res.json({
+    platform: 'https://freepi.ai/models',
+    cli: 'npx -y free-pi-cli@latest',
+    version: '0.6.41',
+    note: 'Claude Fable 5.2 is not currently offered on Freepi. DeepSeek V4.1 Flash, Particle-1 & GLM 5.3 Flash are Free Unlimited.',
+    models: [
+      { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash 1214', tier: 'free_unlimited', ctx: '1.05M' },
+      { id: 'particle', name: 'Particle-1', tier: 'free_unlimited', ctx: '850K' },
+      { id: 'glm-5.3-flash', name: 'GLM 5.3 Flash', tier: 'free_unlimited', ctx: '1.05M' },
+      { id: 'gpt-oss-20b', name: 'GPT-OSS 20B', tier: 'free_daily', ctx: '131K' },
+      { id: 'hy4-flash', name: 'Hy4 Flash', tier: 'free_daily', ctx: '1.05M' },
+      { id: 'qwen3.7-flash', name: 'Qwen 3.7 Flash', tier: 'free_daily', ctx: '1M' },
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', tier: 'credits', ctx: '1.05M' },
+      { id: 'gemini-4-neon', name: 'Gemini 4 Neon', tier: 'credits', ctx: '1.05M' },
+      { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', tier: 'credits', ctx: '1.05M' },
+      { id: 'gemma-4-uncensored', name: 'Gemma 4 Uncensored', tier: 'defense', ctx: 'security-audit' },
+      { id: 'deepseek-v4.1-flash-abliterated', name: 'DeepSeek V4.1 Flash Abliterated', tier: 'defense', ctx: 'security-audit' },
+      { id: 'uncensored-1.2', name: 'Uncensored 1.2', tier: 'defense', ctx: 'security-audit' }
+    ]
+  });
+});
+
+app.post('/api/freepi/device-login', async (_req, res) => {
+  try {
+    const r = await fetch('https://api.freepi.ai/auth/github/device', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-client-version': '0.6.41' },
+      body: JSON.stringify({ clientVersion: '0.6.41' })
+    });
+    const text = await r.text();
+    res.status(r.status).type('application/json').send(text);
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'Freepi device login failed' });
+  }
+});
+
+// ---- Python Execution Tool (for AI function calling) ----
+app.post('/api/tools/python', async (req, res) => {
+  const code = String(req.body?.code || '');
+  if (!code.trim()) return res.status(400).json({ error: 'code is required' });
+  if (code.length > 20000) return res.status(413).json({ error: 'code exceeds 20KB limit' });
+  try {
+    const { execFile } = await import('node:child_process');
+    execFile('python3', ['-I', '-c', code], { timeout: 10000, maxBuffer: 256 * 1024 }, (err, stdout, stderr) => {
+      res.json({
+        ok: !err,
+        exitCode: err ? (err.code ?? 1) : 0,
+        stdout: String(stdout || ''),
+        stderr: String(stderr || (err ? err.message : ''))
+      });
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Python execution failed' });
+  }
+});
+
 export { app };
 
 if (process.argv[1] && process.argv[1].endsWith('server.js')) {

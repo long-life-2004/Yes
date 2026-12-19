@@ -48,6 +48,8 @@ import com.frypan.app.ui.components.ModelSelectorSheet
 import com.frypan.app.ui.screens.BuilderScreen
 import com.frypan.app.ui.screens.ChatScreen
 import com.frypan.app.ui.screens.DownloadsScreen
+import com.frypan.app.ui.screens.FreepiHubScreen
+import com.frypan.app.ui.screens.GithubPluginScreen
 import com.frypan.app.ui.screens.PlaygroundScreen
 import com.frypan.app.ui.screens.ProjectsScreen
 import com.frypan.app.ui.screens.SettingsScreen
@@ -91,6 +93,21 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
     val localInferenceUrl by vm.localInferenceUrl.collectAsState()
     val githubToken by vm.githubToken.collectAsState()
     val githubRepo by vm.githubRepo.collectAsState()
+    val githubAutoBuildApk by vm.githubAutoBuildApk.collectAsState()
+    val githubRepos by vm.githubRepos.collectAsState()
+    val githubPluginBusy by vm.githubPluginBusy.collectAsState()
+    val githubPluginStatus by vm.githubPluginStatus.collectAsState()
+    val latestGithubApkUrl by vm.latestGithubApkUrl.collectAsState()
+
+    val freepiToken by vm.freepiToken.collectAsState()
+    val freepiModel by vm.freepiModel.collectAsState()
+    val freepiPendingDevice by vm.freepiPendingDevice.collectAsState()
+    val freepiAuthBusy by vm.freepiAuthBusy.collectAsState()
+    val freepiAuthStatus by vm.freepiAuthStatus.collectAsState()
+
+    val reasoningMode by vm.reasoningMode.collectAsState()
+    val structuredJsonMode by vm.structuredJsonMode.collectAsState()
+    val temperature by vm.temperature.collectAsState()
 
     val buildType by vm.selectedBuildType.collectAsState()
     val targetDevice by vm.selectedDevice.collectAsState()
@@ -320,6 +337,34 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             onDeleteProject = vm::deleteProject
                         )
 
+                        AppScreen.FREEPI -> FreepiHubScreen(
+                            freepiToken = freepiToken,
+                            activeFreepiModel = freepiModel,
+                            pendingDeviceCode = freepiPendingDevice,
+                            isAuthBusy = freepiAuthBusy,
+                            authStatus = freepiAuthStatus,
+                            onStartGithubDeviceLogin = vm::startFreepiGithubLogin,
+                            onCheckDeviceApproval = vm::checkFreepiDeviceApproval,
+                            onStartGuestTrial = vm::startFreepiGuestTrial,
+                            onSignOut = vm::signOutFreepi,
+                            onSelectModel = vm::selectFreepiModel
+                        )
+
+                        AppScreen.GITHUB_PLUGIN -> GithubPluginScreen(
+                            githubToken = githubToken,
+                            connectedRepo = githubRepo,
+                            autoBuildApk = githubAutoBuildApk,
+                            repos = githubRepos,
+                            isBusy = githubPluginBusy,
+                            statusMessage = githubPluginStatus,
+                            latestApkUrl = latestGithubApkUrl,
+                            onSaveTokenAndLoadRepos = vm::saveGithubTokenAndLoadRepos,
+                            onSelectRepo = vm::selectGithubRepo,
+                            onCreateRepo = vm::createGithubRepo,
+                            onToggleAutoApk = vm::toggleGithubAutoApk,
+                            onRefreshLatestApk = vm::refreshLatestGithubApk
+                        )
+
                         AppScreen.DOWNLOADS -> DownloadsScreen(
                             hfResults = hfResults,
                             hfSearching = hfSearching,
@@ -343,6 +388,15 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             localInferenceUrl = localInferenceUrl,
                             githubToken = githubToken,
                             githubRepo = githubRepo,
+                            reasoningMode = reasoningMode,
+                            structuredJsonMode = structuredJsonMode,
+                            temperature = temperature,
+                            onToggleReasoningMode = vm::toggleReasoningMode,
+                            onToggleStructuredJsonMode = vm::toggleStructuredJsonMode,
+                            onTemperatureChange = vm::setTemperature,
+                            onExportFinetuneJsonl = vm::exportFinetuneDatasetJsonl,
+                            onOpenFreepiHub = { vm.navigate(AppScreen.FREEPI) },
+                            onOpenGithubPlugin = { vm.navigate(AppScreen.GITHUB_PLUGIN) },
                             onDetectProvider = vm::detectProviderForKey,
                             onAutoConnectApiKey = vm::autoConnectApiKey,
                             onRefreshEntryModels = vm::refreshEntryModels,

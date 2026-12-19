@@ -30,6 +30,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -62,6 +64,15 @@ fun SettingsScreen(
     localInferenceUrl: String,
     githubToken: String,
     githubRepo: String,
+    reasoningMode: Boolean,
+    structuredJsonMode: Boolean,
+    temperature: Float,
+    onToggleReasoningMode: (Boolean) -> Unit,
+    onToggleStructuredJsonMode: (Boolean) -> Unit,
+    onTemperatureChange: (Float) -> Unit,
+    onExportFinetuneJsonl: () -> Unit,
+    onOpenFreepiHub: () -> Unit,
+    onOpenGithubPlugin: () -> Unit,
     onDetectProvider: (String) -> DetectionResult,
     onAutoConnectApiKey: (ProviderType, String, String, String) -> Unit,
     onRefreshEntryModels: (ApiKeyEntry) -> Unit,
@@ -386,6 +397,110 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
+                }
+            }
+        }
+
+        // AI Capabilities & Fine-Tuning (All 7 Requested Capabilities!)
+        item {
+            SectionCard("AI Capabilities & Fine-Tuning") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onOpenFreepiHub,
+                        colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Freepi Hub", color = FryPanColors.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenGithubPlugin,
+                        border = BorderStroke(1.5.dp, FryPanColors.Black),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("GitHub Plugin", color = FryPanColors.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+
+                HorizontalDivider(color = FryPanColors.BorderLight)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Advanced Reasoning Mode", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                        Text("Step-by-step problem solving before coding", fontSize = 10.sp, color = FryPanColors.TextMuted)
+                    }
+                    Switch(
+                        checked = reasoningMode,
+                        onCheckedChange = onToggleReasoningMode,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = FryPanColors.White,
+                            checkedTrackColor = FryPanColors.Black,
+                            uncheckedThumbColor = FryPanColors.Black,
+                            uncheckedTrackColor = FryPanColors.White
+                        )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Structured JSON Output", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                        Text("Force strict machine-readable JSON replies", fontSize = 10.sp, color = FryPanColors.TextMuted)
+                    }
+                    Switch(
+                        checked = structuredJsonMode,
+                        onCheckedChange = onToggleStructuredJsonMode,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = FryPanColors.White,
+                            checkedTrackColor = FryPanColors.Black,
+                            uncheckedThumbColor = FryPanColors.Black,
+                            uncheckedTrackColor = FryPanColors.White
+                        )
+                    )
+                }
+
+                Column {
+                    Text(
+                        "Creativity (Temperature): ${"%.2f".format(temperature)}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = FryPanColors.Black
+                    )
+                    Slider(
+                        value = temperature,
+                        onValueChange = onTemperatureChange,
+                        valueRange = 0f..1.5f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = FryPanColors.Black,
+                            activeTrackColor = FryPanColors.Black,
+                            inactiveTrackColor = FryPanColors.BorderLight
+                        )
+                    )
+                }
+
+                Text(
+                    "Tools built-in: Web Search Agent · Code Validator · Python Runner (via Backend URL /api/tools/python) · Function Calling.",
+                    fontSize = 10.sp,
+                    color = FryPanColors.TextSecondary
+                )
+
+                OutlinedButton(
+                    onClick = onExportFinetuneJsonl,
+                    border = BorderStroke(1.5.dp, FryPanColors.Black),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Export Fine-Tuning Dataset (.jsonl)", color = FryPanColors.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }

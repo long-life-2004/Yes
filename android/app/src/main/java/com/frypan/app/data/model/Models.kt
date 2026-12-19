@@ -9,6 +9,8 @@ enum class AppScreen {
     CHAT,
     PROJECTS,
     DOWNLOADS,
+    FREEPI,
+    GITHUB_PLUGIN,
     SETTINGS
 }
 
@@ -89,6 +91,13 @@ enum class ProviderType(
         modelsUrl = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models",
         keyHint = "sk-..."
     ),
+    FREEPI(
+        displayName = "Freepi (Free + Credits)",
+        defaultModel = "deepseek-v4.1-flash",
+        endpointUrl = "https://api.freepi.ai/v1/chat/completions",
+        modelsUrl = "https://api.freepi.ai/v1/models",
+        keyHint = "Sign in via Freepi Hub (no key!)"
+    ),
     CUSTOM(
         displayName = "Custom Endpoint",
         defaultModel = "custom-model",
@@ -97,6 +106,27 @@ enum class ProviderType(
         keyHint = "Optional Bearer token"
     )
 }
+
+@Serializable
+data class FreepiModelInfo(
+    val id: String,
+    val name: String,
+    val provider: String,
+    val tier: String, // "free_unlimited", "free_daily", "credits", "defense"
+    val contextLabel: String = "",
+    val capabilities: String = "",
+    val multiplier: String = ""
+)
+
+@Serializable
+data class GithubRepoInfo(
+    val fullName: String,
+    val name: String,
+    val owner: String,
+    val isPrivate: Boolean,
+    val defaultBranch: String = "main",
+    val htmlUrl: String = ""
+)
 
 @Serializable
 data class ApiKeyEntry(
