@@ -75,6 +75,8 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
 
     val screen by vm.screen.collectAsState()
     val apiKeys by vm.apiKeys.collectAsState()
+    val isDetectingModels by vm.isDetectingModels.collectAsState()
+    val modelDetectStatus by vm.modelDetectStatus.collectAsState()
     val selectedModel by vm.selectedModel.collectAsState()
     val systemPrompt by vm.systemPrompt.collectAsState()
     val backendUrl by vm.backendUrl.collectAsState()
@@ -84,7 +86,6 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
 
     val buildType by vm.selectedBuildType.collectAsState()
     val targetDevice by vm.selectedDevice.collectAsState()
-    val selectedLanguage by vm.selectedLanguage.collectAsState()
     val customLogoPrompt by vm.customLogoPrompt.collectAsState()
     val activeProject by vm.activeProject.collectAsState()
     val projects by vm.projects.collectAsState()
@@ -106,13 +107,12 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
     val downloads by vm.downloads.collectAsState()
 
     val researchEnabled by vm.researchEnabled.collectAsState()
-    val attachedImageUri by vm.attachedImageUri.collectAsState()
+    val attachedFile by vm.attachedFile.collectAsState()
     val toast by vm.statusToast.collectAsState()
 
     var showModelSheet by remember { mutableStateOf(false) }
     var composerText by remember { mutableStateOf("") }
 
-    // Request notification permission on Android 13+ for live Hugging Face download progress bar
     val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -122,9 +122,14 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
         }
     }
 
-    // Reference image picker
+    // Gallery image picker
     val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) vm.setAttachedImage(uri)
+        if (uri != null) vm.attachUri(uri)
+    }
+
+    // Universal File Manager picker (ZIP, APK, Code, TXT, JSON, PDF, Any File!)
+    val filePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.attachUri(uri)
     }
 
     // Speech-to-text microphone launcher
@@ -199,19 +204,19 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                 if (screen == AppScreen.BUILDER || screen == AppScreen.PLAYGROUND || screen == AppScreen.CHAT) {
                     val hint = when (screen) {
                         AppScreen.BUILDER -> if (buildType == BuildType.GAME) {
-                            "Describe your game, physics & controls..."
+                            "Describe your game, physics or attach a ZIP/APK..."
                         } else {
-                            "Describe your app, screens & logic..."
+                            "Describe your app or attach a ZIP/APK to upgrade..."
                         }
-                        AppScreen.PLAYGROUND -> "Tell AI how to edit or generate code..."
-                        else -> "Message Fry Pan AI..."
+                        AppScreen.PLAYGROUND -> "Ask AI to write, analyze, or fix code..."
+                        else -> "Message Fry Pan AI or attach any file..."
                     }
                     BottomComposer(
                         text = composerText,
                         onTextChange = { composerText = it },
                         placeholder = hint,
                         researchEnabled = researchEnabled,
-                        attachedImageUri = attachedImageUri,
+                        attachedFile = attachedFile,
                         busy = isBuilding || isChatBusy || isPlaygroundBusy,
                         onToggleResearch = { vm.toggleResearch() },
                         onMicClick = {
@@ -230,7 +235,10 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                         onPickImageClick = {
                             imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
-                        onClearImage = { vm.setAttachedImage(null) },
+                        onPickAnyFileClick = {
+                            filePickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        onClearAttachment = { vm.clearAttachment() },
                         onSend = {
                             val toSend = composerText
                             composerText = ""
@@ -255,7 +263,7 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                         AppScreen.BUILDER -> BuilderScreen(
                             buildType = buildType,
                             targetDevice = targetDevice,
-                            selectedLanguage = selectedLanguage,
+                            autoDetectedStack = vm.getAutoStackPreview(),
                             customLogoPrompt = customLogoPrompt,
                             activeProject = activeProject,
                             isBuilding = isBuilding,
@@ -263,7 +271,6 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             lastResearch = lastResearch,
                             onSelectBuildType = vm::setBuildType,
                             onSelectDevice = vm::setTargetDevice,
-                            onSelectLanguage = vm::setLanguage,
                             onCustomLogoPromptChange = vm::setCustomLogoPrompt,
                             onExportZip = vm::shareProjectZip,
                             onExportSvg = vm::shareProjectSvg,
@@ -307,13 +314,17 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
 
                         AppScreen.SETTINGS -> SettingsScreen(
                             apiKeys = apiKeys,
+                            isDetectingModels = isDetectingModels,
+                            modelDetectStatus = modelDetectStatus,
                             systemPrompt = systemPrompt,
                             backendUrl = backendUrl,
                             localInferenceUrl = localInferenceUrl,
                             githubToken = githubToken,
                             githubRepo = githubRepo,
                             onDetectProvider = vm::detectProviderForKey,
-                            onAddApiKey = vm::addOrUpdateApiKey,
+                            onAutoConnectApiKey = vm::autoConnectApiKey,
+                            onRefreshEntryModels = vm::refreshEntryModels,
+                            onSelectEntryDefaultModel = vm::selectEntryDefaultModel,
                             onToggleApiKey = vm::toggleApiKey,
                             onDeleteApiKey = vm::deleteApiKey,
                             onSaveSystemPrompt = vm::saveSystemPrompt,

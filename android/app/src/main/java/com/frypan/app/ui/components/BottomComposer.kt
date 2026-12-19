@@ -1,10 +1,10 @@
 package com.frypan.app.ui.components
 
-import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,23 +17,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.frypan.app.data.model.AttachedFile
 import com.frypan.app.ui.theme.FryPanColors
 
 @Composable
@@ -42,14 +52,17 @@ fun BottomComposer(
     onTextChange: (String) -> Unit,
     placeholder: String,
     researchEnabled: Boolean,
-    attachedImageUri: Uri?,
+    attachedFile: AttachedFile?,
     busy: Boolean,
     onToggleResearch: () -> Unit,
     onMicClick: () -> Unit,
     onPickImageClick: () -> Unit,
-    onClearImage: () -> Unit,
+    onPickAnyFileClick: () -> Unit,
+    onClearAttachment: () -> Unit,
     onSend: () -> Unit
 ) {
+    var showUploadMenu by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -59,7 +72,7 @@ fun BottomComposer(
     ) {
         HorizontalDivider(thickness = 1.dp, color = FryPanColors.Black)
 
-        if (attachedImageUri != null) {
+        if (attachedFile != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -70,32 +83,44 @@ fun BottomComposer(
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, FryPanColors.Black),
-                    color = FryPanColors.SurfaceAlt
+                    color = FryPanColors.SurfaceAlt,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Image,
+                            imageVector = if (attachedFile.kind == "image") Icons.Outlined.Image else Icons.Filled.AttachFile,
                             contentDescription = null,
                             tint = FryPanColors.Black,
                             modifier = Modifier.size(16.dp)
                         )
-                        Text(
-                            text = "Reference image attached",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = FryPanColors.Black
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = attachedFile.name,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = FryPanColors.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = attachedFile.summary,
+                                fontSize = 10.sp,
+                                color = FryPanColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Remove image",
+                            contentDescription = "Remove file",
                             tint = FryPanColors.Black,
                             modifier = Modifier
-                                .size(16.dp)
-                                .clickable(onClick = onClearImage)
+                                .size(18.dp)
+                                .clickable(onClick = onClearAttachment)
                         )
                     }
                 }
@@ -146,42 +171,68 @@ fun BottomComposer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        // LEFT GROUP: Upload (Gallery + File Manager) & Internet Research toggle icon
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Upload Reference Image Icon
-                            Surface(
-                                shape = CircleShape,
-                                color = FryPanColors.White,
-                                border = BorderStroke(1.dp, FryPanColors.BorderLight),
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clickable(onClick = onPickImageClick)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Image,
-                                    contentDescription = "Upload reference image",
-                                    tint = FryPanColors.Black,
-                                    modifier = Modifier.padding(9.dp)
-                                )
-                            }
+                            Box {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = FryPanColors.White,
+                                    border = BorderStroke(1.dp, FryPanColors.BorderLight),
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clickable { showUploadMenu = true }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AttachFile,
+                                        contentDescription = "Upload from Gallery or File Manager",
+                                        tint = FryPanColors.Black,
+                                        modifier = Modifier.padding(9.dp)
+                                    )
+                                }
 
-                            // Microphone Icon
-                            Surface(
-                                shape = CircleShape,
-                                color = FryPanColors.White,
-                                border = BorderStroke(1.dp, FryPanColors.BorderLight),
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clickable(onClick = onMicClick)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Mic,
-                                    contentDescription = "Voice input",
-                                    tint = FryPanColors.Black,
-                                    modifier = Modifier.padding(9.dp)
-                                )
+                                DropdownMenu(
+                                    expanded = showUploadMenu,
+                                    onDismissRequest = { showUploadMenu = false },
+                                    modifier = Modifier.background(FryPanColors.White)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Gallery / Photo",
+                                                color = FryPanColors.Black,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.Image, null, tint = FryPanColors.Black)
+                                        },
+                                        onClick = {
+                                            showUploadMenu = false
+                                            onPickImageClick()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "File Manager (ZIP, APK, Code, Any)",
+                                                color = FryPanColors.Black,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.FolderOpen, null, tint = FryPanColors.Black)
+                                        },
+                                        onClick = {
+                                            showUploadMenu = false
+                                            onPickAnyFileClick()
+                                        }
+                                    )
+                                }
                             }
 
                             // Internet Research Toggle Button (Just Icon — ON/OFF)
@@ -202,23 +253,45 @@ fun BottomComposer(
                             }
                         }
 
-                        // Send Icon
-                        Surface(
-                            shape = CircleShape,
-                            color = if (text.isNotBlank() && !busy) FryPanColors.Black else FryPanColors.SurfaceMuted,
-                            border = BorderStroke(1.5.dp, FryPanColors.Black),
-                            modifier = Modifier.size(40.dp)
+                        // RIGHT GROUP: Microphone (just left of Send) + Send Button (far right)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
-                                onClick = onSend,
-                                enabled = text.isNotBlank() && !busy
+                            Surface(
+                                shape = CircleShape,
+                                color = FryPanColors.White,
+                                border = BorderStroke(1.dp, FryPanColors.BorderLight),
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clickable(onClick = onMicClick)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send prompt",
-                                    tint = if (text.isNotBlank() && !busy) FryPanColors.White else FryPanColors.Black,
-                                    modifier = Modifier.size(19.dp)
+                                    imageVector = Icons.Filled.Mic,
+                                    contentDescription = "Voice input",
+                                    tint = FryPanColors.Black,
+                                    modifier = Modifier.padding(9.dp)
                                 )
+                            }
+
+                            val canSend = (text.isNotBlank() || attachedFile != null) && !busy
+                            Surface(
+                                shape = CircleShape,
+                                color = if (canSend) FryPanColors.Black else FryPanColors.SurfaceMuted,
+                                border = BorderStroke(1.5.dp, FryPanColors.Black),
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onSend,
+                                    enabled = canSend
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "Send prompt",
+                                        tint = if (canSend) FryPanColors.White else FryPanColors.Black,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                             }
                         }
                     }

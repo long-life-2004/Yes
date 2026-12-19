@@ -145,7 +145,7 @@ fun DownloadsScreen(
                     onClick = { onSearch(query) },
                     colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White)
                 ) {
-                    Icon(Icons.Filled.Search, contentDescription = "Search", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Search, contentDescription = "Search", tint = FryPanColors.White, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -221,20 +221,20 @@ fun DownloadsScreen(
                                 OutlinedButton(
                                     onClick = { onPause(dl.id) },
                                     border = BorderStroke(1.2.dp, FryPanColors.Black),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black)
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black)
                                 ) {
-                                    Icon(Icons.Filled.Pause, null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Pause, null, tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.size(4.dp))
-                                    Text("Pause", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Pause", color = FryPanColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             } else if (dl.status == DownloadStatus.PAUSED || dl.status == DownloadStatus.ERROR || dl.status == DownloadStatus.STOPPED) {
                                 Button(
                                     onClick = { onResume(dl.id) },
                                     colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White)
                                 ) {
-                                    Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.PlayArrow, null, tint = FryPanColors.White, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.size(4.dp))
-                                    Text(if (dl.status == DownloadStatus.STOPPED) "Start" else "Resume", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (dl.status == DownloadStatus.STOPPED) "Start" else "Resume", color = FryPanColors.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -242,21 +242,21 @@ fun DownloadsScreen(
                                 OutlinedButton(
                                     onClick = { onStop(dl.id) },
                                     border = BorderStroke(1.2.dp, FryPanColors.Black),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black)
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black)
                                 ) {
-                                    Icon(Icons.Filled.Stop, null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Stop, null, tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.size(4.dp))
-                                    Text("Stop (0%)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Stop (0%)", color = FryPanColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             } else {
                                 OutlinedButton(
                                     onClick = { onDeleteLocal(dl) },
                                     border = BorderStroke(1.dp, FryPanColors.BorderLight),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black)
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black)
                                 ) {
-                                    Icon(Icons.Outlined.Delete, null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Outlined.Delete, null, tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.size(4.dp))
-                                    Text("Remove", fontSize = 12.sp)
+                                    Text("Remove", color = FryPanColors.Black, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -298,9 +298,9 @@ fun DownloadsScreen(
                                 }
                             },
                             border = BorderStroke(1.2.dp, FryPanColors.Black),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black)
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black)
                         ) {
-                            Text("Load Downloadable Files", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Load Downloadable Files", color = FryPanColors.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         files.take(4).forEach { file ->
@@ -324,9 +324,9 @@ fun DownloadsScreen(
                                         colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        Icon(Icons.Outlined.CloudDownload, null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.CloudDownload, null, tint = FryPanColors.White, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.size(4.dp))
-                                        Text("Get", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Get", color = FryPanColors.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

@@ -19,11 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -48,18 +50,21 @@ import com.frypan.app.data.model.ProviderType
 import com.frypan.app.data.repository.DetectionResult
 import com.frypan.app.ui.theme.FryPanColors
 import com.frypan.app.ui.viewmodel.MainViewModel
-import java.util.UUID
 
 @Composable
 fun SettingsScreen(
     apiKeys: List<ApiKeyEntry>,
+    isDetectingModels: Boolean,
+    modelDetectStatus: String,
     systemPrompt: String,
     backendUrl: String,
     localInferenceUrl: String,
     githubToken: String,
     githubRepo: String,
     onDetectProvider: (String) -> DetectionResult,
-    onAddApiKey: (ApiKeyEntry) -> Unit,
+    onAutoConnectApiKey: (ProviderType, String, String, String) -> Unit,
+    onRefreshEntryModels: (ApiKeyEntry) -> Unit,
+    onSelectEntryDefaultModel: (String, String) -> Unit,
     onToggleApiKey: (String) -> Unit,
     onDeleteApiKey: (String) -> Unit,
     onSaveSystemPrompt: (String) -> Unit,
@@ -71,9 +76,8 @@ fun SettingsScreen(
 ) {
     var selectedProvider by remember { mutableStateOf(ProviderType.GEMINI) }
     var keyInput by remember { mutableStateOf("") }
-    var modelInput by remember { mutableStateOf(ProviderType.GEMINI.defaultModel) }
-    var labelInput by remember { mutableStateOf("") }
     var customEndpointInput by remember { mutableStateOf("") }
+    var customModelNameInput by remember { mutableStateOf("") }
     var detectionNote by remember { mutableStateOf("") }
 
     var sysPromptDraft by remember(systemPrompt) { mutableStateOf(systemPrompt) }
@@ -92,8 +96,12 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.Black)
-            Text("Manage multi-provider AI keys, custom endpoints, Hugging Face local models & your 10,000-word system prompt.", fontSize = 12.sp, color = FryPanColors.TextSecondary)
+            Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
+            Text(
+                "Select a company & paste your API key — Fry Pan automatically detects and connects all real available models.",
+                fontSize = 12.sp,
+                color = FryPanColors.TextSecondary
+            )
         }
 
         // Hugging Face Quick Hub Entry
@@ -113,17 +121,26 @@ fun SettingsScreen(
                     Icon(Icons.Outlined.CloudDownload, null, tint = FryPanColors.White)
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Hugging Face Model Hub", fontSize = 15.sp, fontWeight = FontWeight.Black, color = FryPanColors.White)
-                        Text("Search & download models directly into Fry Pan with RAM/Storage & live Notification Bar %", fontSize = 11.sp, color = FryPanColors.SurfaceMuted)
+                        Text(
+                            "Search & download models directly into Fry Pan with RAM/Storage & live Notification Bar %",
+                            fontSize = 11.sp,
+                            color = FryPanColors.SurfaceMuted
+                        )
                     }
                     Text("OPEN ›", fontWeight = FontWeight.Black, color = FryPanColors.White, fontSize = 12.sp)
                 }
             }
         }
 
-        // Add AI API Key / Custom Endpoint Card
+        // Simplified 1-Step AI Provider API Key Connector
         item {
-            SectionCard("AI Provider API Keys & Auto-Detect") {
-                Text("Select Company (or paste key to auto-detect)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FryPanColors.TextSecondary)
+            SectionCard("AI Provider API Keys (Auto-Detect All Models)") {
+                Text(
+                    "1. Pick Company (or just paste API key to auto-detect)",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = FryPanColors.TextSecondary
+                )
 
                 Row(
                     modifier = Modifier
@@ -137,10 +154,7 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(100.dp),
                             color = if (active) FryPanColors.Black else FryPanColors.White,
                             border = BorderStroke(1.2.dp, FryPanColors.Black),
-                            modifier = Modifier.clickable {
-                                selectedProvider = p
-                                modelInput = p.defaultModel
-                            }
+                            modifier = Modifier.clickable { selectedProvider = p }
                         ) {
                             Text(
                                 p.displayName,
@@ -159,113 +173,184 @@ fun SettingsScreen(
                         keyInput = pasted
                         val det = onDetectProvider(pasted)
                         detectionNote = det.reason
-                        if (det.confidence == "high" || (det.confidence == "medium" && selectedProvider == ProviderType.GEMINI)) {
+                        if (det.confidence == "high") {
                             selectedProvider = det.provider
-                            modelInput = det.provider.defaultModel
                         }
                     },
-                    label = { Text("Paste API Key (${selectedProvider.keyHint})", fontSize = 11.sp) },
+                    label = { Text("2. Paste API Key (${selectedProvider.keyHint})", fontSize = 11.sp, color = FryPanColors.Black) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = blackFieldColors()
                 )
 
                 if (detectionNote.isNotBlank()) {
-                    Text("Auto-detect: $detectionNote", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FryPanColors.TextSecondary)
+                    Text(detectionNote, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FryPanColors.TextSecondary)
                 }
 
+                // Only show URL / Model fields for Custom Endpoint!
                 if (selectedProvider == ProviderType.CUSTOM) {
                     OutlinedTextField(
                         value = customEndpointInput,
                         onValueChange = { customEndpointInput = it },
-                        label = { Text("Custom OpenAI-Compatible Endpoint URL", fontSize = 11.sp) },
-                        placeholder = { Text("https://api.example.com/v1/chat/completions", fontSize = 11.sp) },
+                        label = { Text("Custom Endpoint URL", fontSize = 11.sp, color = FryPanColors.Black) },
+                        placeholder = { Text("https://api.example.com/v1/chat/completions", fontSize = 11.sp, color = FryPanColors.TextMuted) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = blackFieldColors()
                     )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = modelInput,
-                        onValueChange = { modelInput = it },
-                        label = { Text("Model Name", fontSize = 11.sp) },
+                        value = customModelNameInput,
+                        onValueChange = { customModelNameInput = it },
+                        label = { Text("Custom Model Name", fontSize = 11.sp, color = FryPanColors.Black) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         colors = blackFieldColors()
                     )
-                    OutlinedTextField(
-                        value = labelInput,
-                        onValueChange = { labelInput = it },
-                        label = { Text("Display Label", fontSize = 11.sp) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        colors = blackFieldColors()
+                } else {
+                    Text(
+                        "No model name or URL needed — Fry Pan will fetch all real live ${selectedProvider.displayName} models from your API key automatically.",
+                        fontSize = 11.sp,
+                        color = FryPanColors.TextMuted
+                    )
+                }
+
+                if (isDetectingModels) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = FryPanColors.Black,
+                        trackColor = FryPanColors.BorderLight
+                    )
+                }
+
+                if (modelDetectStatus.isNotBlank()) {
+                    Text(
+                        modelDetectStatus,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = FryPanColors.Black
                     )
                 }
 
                 Button(
                     onClick = {
                         if (keyInput.isNotBlank() || customEndpointInput.isNotBlank()) {
-                            onAddApiKey(
-                                ApiKeyEntry(
-                                    id = UUID.randomUUID().toString(),
-                                    label = labelInput.trim().ifBlank { "${selectedProvider.displayName} Key" },
-                                    provider = selectedProvider,
-                                    apiKey = keyInput.trim(),
-                                    model = modelInput.trim().ifBlank { selectedProvider.defaultModel },
-                                    customEndpointUrl = if (selectedProvider == ProviderType.CUSTOM) customEndpointInput.trim() else "",
-                                    enabled = true
-                                )
+                            onAutoConnectApiKey(
+                                selectedProvider,
+                                keyInput.trim(),
+                                customEndpointInput.trim(),
+                                customModelNameInput.trim()
                             )
                             keyInput = ""
-                            labelInput = ""
                             customEndpointInput = ""
+                            customModelNameInput = ""
                             detectionNote = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White),
+                    enabled = !isDetectingModels,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FryPanColors.Black,
+                        contentColor = FryPanColors.White,
+                        disabledContainerColor = FryPanColors.SurfaceMuted,
+                        disabledContentColor = FryPanColors.TextMuted
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Connect & Save AI Key", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isDetectingModels) "Detecting Real Models..." else "Connect & Auto-Detect All Models",
+                        color = if (isDetectingModels) FryPanColors.TextMuted else FryPanColors.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
 
-        // Connected API keys list
+        // Connected API keys list with all discovered live models
         if (apiKeys.isNotEmpty()) {
-            item { Text("CONNECTED KEYS & ENDPOINTS (${apiKeys.size})", fontSize = 11.sp, fontWeight = FontWeight.Black) }
+            item {
+                Text(
+                    "CONNECTED KEYS (${apiKeys.size})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    color = FryPanColors.Black
+                )
+            }
             items(apiKeys, key = { it.id }) { entry ->
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = FryPanColors.SurfaceAlt,
-                    border = BorderStroke(1.dp, FryPanColors.Black),
+                    border = BorderStroke(1.2.dp, FryPanColors.Black),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(entry.label, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                            Text("${entry.provider.displayName} · ${entry.model}", fontSize = 11.sp, color = FryPanColors.TextSecondary, fontFamily = FontFamily.Monospace)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(entry.label, fontSize = 13.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
+                                Text(
+                                    "${entry.provider.displayName} · ${entry.availableModels.size.coerceAtLeast(1)} model(s) · Active: ${entry.model}",
+                                    fontSize = 10.sp,
+                                    color = FryPanColors.TextSecondary,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            if (entry.provider != ProviderType.CUSTOM) {
+                                IconButton(onClick = { onRefreshEntryModels(entry) }) {
+                                    Icon(Icons.Outlined.Refresh, "Refresh live models", tint = FryPanColors.Black)
+                                }
+                            }
+                            Switch(
+                                checked = entry.enabled,
+                                onCheckedChange = { onToggleApiKey(entry.id) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = FryPanColors.White,
+                                    checkedTrackColor = FryPanColors.Black,
+                                    uncheckedThumbColor = FryPanColors.Black,
+                                    uncheckedTrackColor = FryPanColors.White
+                                )
+                            )
+                            IconButton(onClick = { onDeleteApiKey(entry.id) }) {
+                                Icon(Icons.Outlined.Delete, "Delete key", tint = FryPanColors.Black)
+                            }
                         }
-                        Switch(
-                            checked = entry.enabled,
-                            onCheckedChange = { onToggleApiKey(entry.id) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = FryPanColors.White, checkedTrackColor = FryPanColors.Black)
-                        )
-                        IconButton(onClick = { onDeleteApiKey(entry.id) }) {
-                            Icon(Icons.Outlined.Delete, "Delete key", tint = FryPanColors.Black)
+
+                        if (entry.availableModels.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                entry.availableModels.take(15).forEach { mId ->
+                                    val isDefault = entry.model == mId
+                                    Surface(
+                                        shape = RoundedCornerShape(100.dp),
+                                        color = if (isDefault) FryPanColors.Black else FryPanColors.White,
+                                        border = BorderStroke(1.dp, FryPanColors.Black),
+                                        modifier = Modifier.clickable { onSelectEntryDefaultModel(entry.id, mId) }
+                                    ) {
+                                        Text(
+                                            mId,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isDefault) FryPanColors.White else FryPanColors.Black,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 10,000-Word System Prompt Editor
+        // 10,000-Word System Prompt Editor (Fixed visible white text on black button!)
         item {
             SectionCard("System Prompt (Max 10,000 Words)") {
                 Row(
@@ -277,12 +362,13 @@ fun SettingsScreen(
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        color = if (wordCount > SecurePreferences.MAX_SYSTEM_PROMPT_WORDS) FryPanColors.Black else FryPanColors.TextSecondary
+                        color = FryPanColors.TextSecondary
                     )
                     Text(
                         "Reset Default",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
+                        color = FryPanColors.Black,
                         modifier = Modifier.clickable { sysPromptDraft = SecurePreferences.DEFAULT_SYSTEM_PROMPT }
                     )
                 }
@@ -292,13 +378,13 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     PresetPill("App Architect") {
-                        sysPromptDraft = "You are Fry Pan App Architect. Design clean folder hierarchies (frontend, api, backend, database, assets/icon), local-first SQLite persistence, and crisp 1:1 SVG app icons."
+                        sysPromptDraft = "You are Fry Pan Autonomous App Architect. Plan folders cleanly (frontend, api, backend, database, assets/icon), write complete runnable code across all languages, prefer local SQLite unless cloud DB is required, generate crisp 1:1 SVG icons, and self-verify every file."
                     }
                     PresetPill("Game Physics") {
-                        sysPromptDraft = "You are Fry Pan Game Physics Engineer. Build rock-solid 60fps loops, delta-time integration, AABB/circle collisions, input buffering, particle juice, and crisp monochrome visuals."
+                        sysPromptDraft = "You are Fry Pan Game Physics Engineer. Build smooth 60fps loops, delta-time integration, accurate collision detection, input buffering, particle effects, and complete runnable code."
                     }
-                    PresetPill("Security Auditor") {
-                        sysPromptDraft = "You are Fry Pan Defensive Security Architect. Follow OWASP Mobile & API Top 10, encrypted secret storage, prepared SQL queries, strict validation, and safe authorized tooling."
+                    PresetPill("Reverse & Security") {
+                        sysPromptDraft = "You are Fry Pan Defensive Security & Static Analysis Engineer. Inspect uploaded ZIP/APK structures thoroughly, explain architecture & logic, identify bugs or security flaws using OWASP best practices, and produce clean upgraded implementations."
                     }
                 }
 
@@ -317,56 +403,74 @@ fun SettingsScreen(
 
                 Button(
                     onClick = { onSaveSystemPrompt(sysPromptDraft) },
-                    colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FryPanColors.Black,
+                        contentColor = FryPanColors.White
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Save System Prompt", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Save System Prompt",
+                        color = FryPanColors.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
 
-        // Backend & GitHub APK Builder Settings
+        // Backend & GitHub APK Builder Settings (All button texts explicitly colored for 100% visibility!)
         item {
             SectionCard("Backend, Local Inference & GitHub APK Builder") {
                 OutlinedTextField(
                     value = backendDraft,
                     onValueChange = { backendDraft = it },
-                    label = { Text("Fry Pan Backend Server URL (optional)", fontSize = 11.sp) },
-                    placeholder = { Text("https://your-server.example.com", fontSize = 11.sp) },
+                    label = { Text("Fry Pan Backend Server URL (optional)", fontSize = 11.sp, color = FryPanColors.Black) },
+                    placeholder = { Text("https://your-server.example.com", fontSize = 11.sp, color = FryPanColors.TextMuted) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = blackFieldColors()
                 )
                 OutlinedButton(
                     onClick = { onSaveBackendUrl(backendDraft) },
-                    border = BorderStroke(1.2.dp, FryPanColors.Black),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black),
+                    border = BorderStroke(1.5.dp, FryPanColors.Black),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = FryPanColors.White,
+                        contentColor = FryPanColors.Black
+                    ),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Save Backend URL", fontWeight = FontWeight.Bold) }
+                ) {
+                    Text("Save Backend URL", color = FryPanColors.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
 
                 HorizontalDivider(color = FryPanColors.BorderLight)
 
                 OutlinedTextField(
                     value = localUrlDraft,
                     onValueChange = { localUrlDraft = it },
-                    label = { Text("Local HF Model Server URL (llama.cpp / Ollama)", fontSize = 11.sp) },
+                    label = { Text("Local HF Model Server URL (llama.cpp / Ollama)", fontSize = 11.sp, color = FryPanColors.Black) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = blackFieldColors()
                 )
                 OutlinedButton(
                     onClick = { onSaveLocalInferenceUrl(localUrlDraft) },
-                    border = BorderStroke(1.2.dp, FryPanColors.Black),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black),
+                    border = BorderStroke(1.5.dp, FryPanColors.Black),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = FryPanColors.White,
+                        contentColor = FryPanColors.Black
+                    ),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Save Local Inference URL", fontWeight = FontWeight.Bold) }
+                ) {
+                    Text("Save Local Inference URL", color = FryPanColors.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
 
                 HorizontalDivider(color = FryPanColors.BorderLight)
 
                 OutlinedTextField(
                     value = ghRepoDraft,
                     onValueChange = { ghRepoDraft = it },
-                    label = { Text("GitHub Repo for Generated APKs (owner/repo)", fontSize = 11.sp) },
+                    label = { Text("GitHub Repo for Generated APKs (owner/repo)", fontSize = 11.sp, color = FryPanColors.Black) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = blackFieldColors()
@@ -374,16 +478,26 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = ghTokenDraft,
                     onValueChange = { ghTokenDraft = it },
-                    label = { Text("GitHub Personal Access Token (contents + workflow)", fontSize = 11.sp) },
+                    label = { Text("GitHub Personal Access Token (contents + workflow)", fontSize = 11.sp, color = FryPanColors.Black) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = blackFieldColors()
                 )
                 Button(
                     onClick = { onSaveGithubConfig(ghTokenDraft, ghRepoDraft) },
-                    colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FryPanColors.Black,
+                        contentColor = FryPanColors.White
+                    ),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Save GitHub APK Builder Config", fontWeight = FontWeight.Bold) }
+                ) {
+                    Text(
+                        text = "Save GitHub APK Builder Config",
+                        color = FryPanColors.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
             }
         }
     }
@@ -401,7 +515,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Black)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
             content()
         }
     }
@@ -415,14 +529,23 @@ private fun PresetPill(label: String, onClick: () -> Unit) {
         border = BorderStroke(1.dp, FryPanColors.Black),
         modifier = Modifier.clickable(onClick = onClick)
     ) {
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+        Text(
+            label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = FryPanColors.Black,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
     }
 }
 
 @Composable
 private fun blackFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = FryPanColors.Black,
+    unfocusedTextColor = FryPanColors.Black,
     focusedBorderColor = FryPanColors.Black,
     unfocusedBorderColor = FryPanColors.BorderLight,
     focusedLabelColor = FryPanColors.Black,
+    unfocusedLabelColor = FryPanColors.TextSecondary,
     cursorColor = FryPanColors.Black
 )

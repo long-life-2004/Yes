@@ -45,6 +45,38 @@ app.post('/api/ai/detect-key', (req, res) => {
   res.json(detectProviderFromApiKey(req.body?.apiKey || ''));
 });
 
+app.post('/api/ai/models', async (req, res) => {
+  try {
+    const { provider, apiKey } = req.body || {};
+    const meta = PROVIDERS[provider];
+    if (!meta || !apiKey) return res.status(400).json({ error: 'provider and apiKey are required.' });
+    const headers = {};
+    let url;
+    if (provider === 'gemini') {
+      url = `${meta.baseUrl}/models?key=${encodeURIComponent(apiKey)}&pageSize=100`;
+    } else if (provider === 'claude') {
+      url = 'https://api.anthropic.com/v1/models';
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+    } else {
+      url = meta.baseUrl.replace(/\/chat\/completions$/, '/models');
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+    const r = await fetch(url, { headers });
+    const data = await r.json();
+    if (!r.ok) return res.status(r.status).json({ error: data?.error?.message || 'Failed to fetch models' });
+    const models = provider === 'gemini'
+      ? (data.models || [])
+          .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+          .map((m) => String(m.name || '').replace(/^models\//, ''))
+          .filter(Boolean)
+      : (data.data || []).map((m) => m.id).filter(Boolean);
+    res.json({ provider, count: models.length, models });
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'Model listing failed' });
+  }
+});
+
 app.post('/api/ai/chat', async (req, res) => {
   try {
     const {

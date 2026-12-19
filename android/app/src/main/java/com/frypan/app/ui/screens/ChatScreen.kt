@@ -121,6 +121,14 @@ fun ChatScreen(
                                     lineHeight = 20.sp,
                                     color = if (isUser) FryPanColors.White else FryPanColors.Black
                                 )
+                                if (!msg.attachedFileName.isNullOrBlank()) {
+                                    Text(
+                                        "Attached: ${msg.attachedFileName}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isUser) FryPanColors.SurfaceMuted else FryPanColors.TextSecondary
+                                    )
+                                }
                                 if (msg.researchResults.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),

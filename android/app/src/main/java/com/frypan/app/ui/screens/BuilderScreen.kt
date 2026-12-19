@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import com.frypan.app.FryPanApp
 import com.frypan.app.data.model.BuildType
 import com.frypan.app.data.model.GeneratedProject
-import com.frypan.app.data.model.LanguageCatalog
 import com.frypan.app.data.model.ProjectFile
 import com.frypan.app.data.model.ResearchResult
 import com.frypan.app.data.model.TargetDevice
@@ -67,7 +65,7 @@ import com.frypan.app.ui.theme.FryPanColors
 fun BuilderScreen(
     buildType: BuildType,
     targetDevice: TargetDevice,
-    selectedLanguage: String,
+    autoDetectedStack: String,
     customLogoPrompt: String,
     activeProject: GeneratedProject?,
     isBuilding: Boolean,
@@ -75,7 +73,6 @@ fun BuilderScreen(
     lastResearch: List<ResearchResult>,
     onSelectBuildType: (BuildType) -> Unit,
     onSelectDevice: (TargetDevice) -> Unit,
-    onSelectLanguage: (String) -> Unit,
     onCustomLogoPromptChange: (String) -> Unit,
     onExportZip: (GeneratedProject) -> Unit,
     onExportSvg: (GeneratedProject) -> Unit,
@@ -83,16 +80,8 @@ fun BuilderScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var showAllLanguages by remember { mutableStateOf(false) }
-    var customLangInput by remember { mutableStateOf("") }
-    var activeTab by remember { mutableStateOf("files") } // "files", "preview", "download"
+    var activeTab by remember { mutableStateOf("files") }
     var selectedFile by remember(activeProject?.id) { mutableStateOf<ProjectFile?>(activeProject?.files?.firstOrNull()) }
-
-    val languageOptions = if (showAllLanguages) {
-        LanguageCatalog.all
-    } else {
-        LanguageCatalog.filterFor(buildType, targetDevice).ifEmpty { LanguageCatalog.all }
-    }
 
     LazyColumn(
         modifier = modifier
@@ -101,7 +90,7 @@ fun BuilderScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Pre-Build Selection Card (App/Game + Device + Language)
+        // Simple 2-Step Selection (No manual language selection needed — AI picks automatically!)
         item {
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -172,90 +161,31 @@ fun BuilderScreen(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = FryPanColors.SurfaceAlt,
+                        border = BorderStroke(1.dp, FryPanColors.BorderLight),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "3. Language / Stack",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Black,
-                            color = FryPanColors.Black
-                        )
-                        Text(
-                            text = if (showAllLanguages) "Recommended" else "Show all (${LanguageCatalog.all.size})",
+                            text = "Auto Stack: $autoDetectedStack (AI selects all required languages automatically)",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = FryPanColors.Black,
-                            modifier = Modifier.clickable { showAllLanguages = !showAllLanguages }
+                            color = FryPanColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                         )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        languageOptions.forEach { spec ->
-                            val isSel = selectedLanguage.equals(spec.name, true)
-                            Surface(
-                                shape = RoundedCornerShape(100.dp),
-                                color = if (isSel) FryPanColors.Black else FryPanColors.White,
-                                border = BorderStroke(1.2.dp, FryPanColors.Black),
-                                modifier = Modifier.clickable { onSelectLanguage(spec.name) }
-                            ) {
-                                Text(
-                                    text = spec.name,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isSel) FryPanColors.White else FryPanColors.Black,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = customLangInput,
-                            onValueChange = { customLangInput = it },
-                            placeholder = { Text("Custom language (e.g. Rust, Godot 4...)", fontSize = 11.sp) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = FryPanColors.Black,
-                                unfocusedBorderColor = FryPanColors.BorderLight,
-                                cursorColor = FryPanColors.Black
-                            )
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                if (customLangInput.isNotBlank()) {
-                                    onSelectLanguage(customLangInput.trim())
-                                    customLangInput = ""
-                                }
-                            },
-                            border = BorderStroke(1.2.dp, FryPanColors.Black),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black)
-                        ) {
-                            Text("Use", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
                     }
 
                     OutlinedTextField(
                         value = customLogoPrompt,
                         onValueChange = onCustomLogoPromptChange,
-                        label = { Text("1:1 SVG Logo instructions (optional)", fontSize = 11.sp) },
-                        placeholder = { Text("Auto-generated if empty — e.g. black rocket on white", fontSize = 11.sp) },
+                        label = { Text("1:1 SVG Logo instructions (optional)", fontSize = 11.sp, color = FryPanColors.Black) },
+                        placeholder = { Text("Auto-generated if empty — e.g. black rocket on white", fontSize = 11.sp, color = FryPanColors.TextMuted) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = FryPanColors.Black,
+                            unfocusedTextColor = FryPanColors.Black,
                             focusedBorderColor = FryPanColors.Black,
                             unfocusedBorderColor = FryPanColors.BorderLight,
                             cursorColor = FryPanColors.Black
@@ -265,13 +195,13 @@ fun BuilderScreen(
             }
         }
 
-        // Live Build Progress Log
+        // Autonomous Agent Build Progress & Narration Log
         if (isBuilding || buildLog.isNotEmpty()) {
             item {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = FryPanColors.SurfaceAlt,
-                    border = BorderStroke(1.dp, FryPanColors.Black),
+                    border = BorderStroke(1.2.dp, FryPanColors.Black),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -279,7 +209,7 @@ fun BuilderScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            if (isBuilding) "BUILDING PROJECT..." else "BUILD LOG",
+                            if (isBuilding) "BUILDING & VERIFYING..." else "AGENT BUILD LOG",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             color = FryPanColors.Black
@@ -293,7 +223,7 @@ fun BuilderScreen(
                                 trackColor = FryPanColors.BorderLight
                             )
                         }
-                        buildLog.takeLast(6).forEach { line ->
+                        buildLog.takeLast(12).forEach { line ->
                             Text(
                                 "› $line",
                                 fontSize = 11.sp,
@@ -306,7 +236,7 @@ fun BuilderScreen(
             }
         }
 
-        // Live Internet Research Results (when research toggle was ON)
+        // Live Internet Research Sources
         if (lastResearch.isNotEmpty()) {
             item {
                 Surface(
@@ -316,7 +246,7 @@ fun BuilderScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("INTERNET RESEARCH SOURCES (${lastResearch.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("INTERNET RESEARCH SOURCES (${lastResearch.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -333,7 +263,7 @@ fun BuilderScreen(
                                     }
                                 ) {
                                     Column(modifier = Modifier.padding(8.dp)) {
-                                        Text(src.site, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                        Text(src.site, fontSize = 10.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
                                         Text(src.title.take(26), fontSize = 10.sp, color = FryPanColors.TextSecondary)
                                     }
                                 }
@@ -360,11 +290,17 @@ fun BuilderScreen(
                         ) {
                             SvgPreviewBox(svg = activeProject.svgIcon, size = 68.dp)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(activeProject.name, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                                Text(activeProject.name, fontSize = 18.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
                                 Text(
                                     "${activeProject.buildType.label} · ${activeProject.targetDevice.label} · ${activeProject.files.size} files",
                                     fontSize = 11.sp,
                                     color = FryPanColors.TextSecondary
+                                )
+                                Text(
+                                    activeProject.language,
+                                    fontSize = 10.sp,
+                                    color = FryPanColors.TextMuted,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
@@ -376,13 +312,33 @@ fun BuilderScreen(
                                         text = if (activeProject.storageMode == "cloud") "Storage: Cloud (${activeProject.cloudProvider})" else "Storage: Local On-Device",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
+                                        color = FryPanColors.Black,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                         }
 
-                        // Tabs: Files / Preview / Download
+                        // AI Narration card explaining what was built & fixed
+                        if (activeProject.narration.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = FryPanColors.SurfaceAlt,
+                                border = BorderStroke(1.dp, FryPanColors.Black),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("WHAT FRY PAN BUILT", fontSize = 10.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
+                                    Text(
+                                        activeProject.narration,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        color = FryPanColors.Black
+                                    )
+                                }
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TabButton("Files (${activeProject.files.size})", Icons.Outlined.Folder, activeTab == "files", Modifier.weight(1f)) { activeTab = "files" }
                             TabButton("Live Preview", Icons.Outlined.PlayArrow, activeTab == "preview", Modifier.weight(1f)) { activeTab = "preview" }
@@ -413,7 +369,8 @@ fun BuilderScreen(
                                                     fontSize = 11.sp,
                                                     fontFamily = FontFamily.Monospace,
                                                     fontWeight = if (isCur) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (isCur) FryPanColors.White else FryPanColors.Black
+                                                    color = if (isCur) FryPanColors.White else FryPanColors.Black,
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                                 Text(
                                                     pf.language,
@@ -432,13 +389,14 @@ fun BuilderScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Column(modifier = Modifier.padding(10.dp)) {
-                                                Text(file.path, fontSize = 11.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+                                                Text(file.path, fontSize = 11.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, color = FryPanColors.Black)
                                                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = FryPanColors.BorderLight)
                                                 Text(
-                                                    file.content.take(2500),
+                                                    file.content.take(3500),
                                                     fontSize = 11.sp,
                                                     fontFamily = FontFamily.Monospace,
-                                                    lineHeight = 15.sp
+                                                    lineHeight = 15.sp,
+                                                    color = FryPanColors.Black
                                                 )
                                             }
                                         }
@@ -467,29 +425,28 @@ fun BuilderScreen(
                                         colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Icon(Icons.Outlined.Download, null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Download, null, tint = FryPanColors.White, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.size(8.dp))
-                                        Text("Download Full Source Code (.zip)", fontWeight = FontWeight.Bold)
+                                        Text("Download Full Source Code (.zip)", color = FryPanColors.White, fontWeight = FontWeight.Bold)
                                     }
 
                                     OutlinedButton(
                                         onClick = { onExportSvg(activeProject) },
                                         border = BorderStroke(1.5.dp, FryPanColors.Black),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black),
+                                        colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("Export 1:1 SVG App Icon", fontWeight = FontWeight.Bold)
+                                        Text("Export 1:1 SVG App Icon", color = FryPanColors.Black, fontWeight = FontWeight.Bold)
                                     }
 
-                                    OutlinedButton(
+                                    Button(
                                         onClick = { onBuildApkOnGithub(activeProject) },
-                                        border = BorderStroke(1.5.dp, FryPanColors.Black),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black),
+                                        colors = ButtonDefaults.buttonColors(containerColor = FryPanColors.Black, contentColor = FryPanColors.White),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Icon(Icons.Outlined.Android, null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Android, null, tint = FryPanColors.White, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.size(8.dp))
-                                        Text("Build Real .APK via GitHub Actions", fontWeight = FontWeight.Bold)
+                                        Text("Build & Get Direct .APK Link", color = FryPanColors.White, fontWeight = FontWeight.Bold)
                                     }
 
                                     if (!activeProject.apkUrl.isNullOrBlank()) {
@@ -500,30 +457,26 @@ fun BuilderScreen(
                                                 }
                                             },
                                             border = BorderStroke(1.5.dp, FryPanColors.Black),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FryPanColors.Black),
+                                            colors = ButtonDefaults.outlinedButtonColors(containerColor = FryPanColors.White, contentColor = FryPanColors.Black),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Outlined.OpenInNew, null, tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.size(6.dp))
-                                            Text("Open Direct APK Download Link", fontWeight = FontWeight.Bold)
+                                            Text("Open Direct .APK Download Link", color = FryPanColors.Black, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
                                     HorizontalDivider(color = FryPanColors.BorderLight)
+                                    Text("Fry Pan Official APK Direct Download:", fontSize = 11.sp, color = FryPanColors.TextSecondary)
                                     Text(
-                                        "Fry Pan Official APK Release:",
-                                        fontSize = 11.sp,
-                                        color = FryPanColors.TextSecondary
-                                    )
-                                    Text(
-                                        FryPanApp.FRYPAN_RELEASES_URL,
+                                        FryPanApp.FRYPAN_APK_DIRECT_URL,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace,
                                         color = FryPanColors.Black,
                                         modifier = Modifier.clickable {
                                             runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FryPanApp.FRYPAN_RELEASES_URL)))
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FryPanApp.FRYPAN_APK_DIRECT_URL)))
                                             }
                                         }
                                     )
@@ -534,7 +487,6 @@ fun BuilderScreen(
                 }
             }
         } else {
-            // Empty Hero Guidance
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -546,9 +498,9 @@ fun BuilderScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Ready to cook your app or game.", fontSize = 17.sp, fontWeight = FontWeight.Black)
+                        Text("Ready to build anything.", fontSize = 17.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
                         Text(
-                            "Select App/Game, Device (Android, iOS, or Both), and Language above — then describe your idea in the typing bar below. Fry Pan generates folders, frontend, API, backend, database, 1:1 SVG logo, and APK workflow automatically.",
+                            "Just pick App/Game and Android/iOS/Both — or upload a ZIP, APK, code file, or image from the bottom clip icon. Fry Pan picks the right languages, writes files, explains every step, verifies & self-fixes errors, and packages your project.",
                             fontSize = 12.sp,
                             color = FryPanColors.TextSecondary
                         )

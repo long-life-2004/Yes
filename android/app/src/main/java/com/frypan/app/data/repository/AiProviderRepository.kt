@@ -21,6 +21,12 @@ data class DetectionResult(
     val reason: String
 )
 
+data class LiveModelFetchResult(
+    val models: List<String>,
+    val recommendedModel: String,
+    val message: String
+)
+
 data class AiResponse(
     val text: String,
     val modelLabel: String,
@@ -31,7 +37,7 @@ data class AiResponse(
 class AiProviderRepository {
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
@@ -40,26 +46,131 @@ class AiProviderRepository {
     fun detectProvider(rawKey: String): DetectionResult {
         val key = rawKey.trim()
         return when {
-            key.isEmpty() -> DetectionResult(ProviderType.OPENAI, "low", "Paste an API key to auto-detect platform")
+            key.isEmpty() -> DetectionResult(ProviderType.OPENAI, "low", "Paste an API key to auto-detect platform & fetch live models")
             key.startsWith("AIza") -> DetectionResult(ProviderType.GEMINI, "high", "Detected Google Gemini key (AIza...)")
             key.startsWith("sk-or-v1-") || key.startsWith("sk-or-") -> DetectionResult(ProviderType.OPENROUTER, "high", "Detected OpenRouter key (sk-or-...)")
             key.startsWith("sk-ant-") -> DetectionResult(ProviderType.CLAUDE, "high", "Detected Anthropic Claude key (sk-ant-...)")
             key.startsWith("xai-") -> DetectionResult(ProviderType.GROK, "high", "Detected Grok / xAI key (xai-...)")
             key.startsWith("sk-proj-") || key.startsWith("sk-svcacct-") -> DetectionResult(ProviderType.OPENAI, "high", "Detected OpenAI ChatGPT key")
-            key.startsWith("sk-") && key.length == 35 -> DetectionResult(ProviderType.DEEPSEEK, "medium", "Matches DeepSeek sk- key pattern (confirm or adjust)")
-            key.startsWith("sk-") && key.length in 48..56 -> DetectionResult(ProviderType.OPENAI, "medium", "Matches OpenAI/ChatGPT key length")
-            key.startsWith("sk-") -> DetectionResult(ProviderType.QWEN, "low", "Generic sk- key (could be DeepSeek, Qwen, Kimi, or OpenAI)")
-            else -> DetectionResult(ProviderType.CUSTOM, "low", "Custom endpoint or select provider above")
+            key.startsWith("sk-") && key.length == 35 -> DetectionResult(ProviderType.DEEPSEEK, "medium", "Matches DeepSeek key pattern")
+            key.startsWith("sk-") && key.length in 48..56 -> DetectionResult(ProviderType.OPENAI, "medium", "Matches OpenAI/ChatGPT key pattern")
+            key.startsWith("sk-") -> DetectionResult(ProviderType.QWEN, "low", "sk- key detected (select company above if needed)")
+            else -> DetectionResult(ProviderType.CUSTOM, "low", "Custom key — select company above or use Custom Endpoint")
         }
+    }
+
+    /**
+     * Queries the provider's LIVE models API using the pasted API key so the user never has to
+     * manually type a model name or endpoint URL.
+     */
+    suspend fun fetchLiveModels(provider: ProviderType, rawApiKey: String): LiveModelFetchResult =
+        withContext(Dispatchers.IO) {
+            val apiKey = rawApiKey.trim()
+            if (apiKey.isEmpty() || provider == ProviderType.CUSTOM) {
+                return@withContext LiveModelFetchResult(
+                    models = emptyList(),
+                    recommendedModel = provider.defaultModel,
+                    message = "Enter an API key to detect all live models"
+                )
+            }
+
+            val req = when (provider) {
+                ProviderType.GEMINI -> Request.Builder()
+                    .url("${provider.modelsUrl}?key=$apiKey&pageSize=100")
+                    .get()
+                    .build()
+
+                ProviderType.CLAUDE -> Request.Builder()
+                    .url(provider.modelsUrl)
+                    .header("x-api-key", apiKey)
+                    .header("anthropic-version", "2023-06-01")
+                    .get()
+                    .build()
+
+                else -> Request.Builder()
+                    .url(provider.modelsUrl)
+                    .header("Authorization", "Bearer $apiKey")
+                    .apply {
+                        if (provider == ProviderType.OPENROUTER) {
+                            header("HTTP-Referer", "https://github.com/long-life-2004/Yes")
+                            header("X-Title", "Fry Pan AI App Builder")
+                        }
+                    }
+                    .get()
+                    .build()
+            }
+
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("${provider.displayName} rejected key or failed (HTTP ${resp.code}): ${raw.take(180)}")
+                }
+                val obj = JSONObject(raw)
+                val discovered = mutableListOf<String>()
+
+                if (provider == ProviderType.GEMINI) {
+                    val arr = obj.optJSONArray("models") ?: JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        val methods = m.optJSONArray("supportedGenerationMethods")
+                        val supportsChat = if (methods != null) {
+                            (0 until methods.length()).any { methods.optString(it) == "generateContent" }
+                        } else true
+                        if (!supportsChat) continue
+                        val id = m.optString("name").removePrefix("models/")
+                        if (id.isNotBlank() && !id.contains("embedding", true) && !id.contains("imagen", true)) {
+                            discovered.add(id)
+                        }
+                    }
+                } else {
+                    val arr = obj.optJSONArray("data") ?: obj.optJSONArray("models") ?: JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val m = arr.optJSONObject(i) ?: continue
+                        val id = m.optString("id").ifBlank { m.optString("name") }
+                        if (id.isBlank()) continue
+                        if (provider == ProviderType.OPENAI) {
+                            val ok = listOf("gpt-", "o1", "o3", "o4", "chatgpt-", "codex").any { id.startsWith(it, true) }
+                            val skip = listOf("audio", "realtime", "transcribe", "tts", "image", "whisper", "embedding", "moderation")
+                                .any { id.contains(it, true) }
+                            if (!ok || skip) continue
+                        }
+                        discovered.add(id)
+                    }
+                }
+
+                val uniqueSorted = discovered.distinct().sortedWith(
+                    compareByDescending<String> { scoreModelPriority(it) }.thenBy { it }
+                )
+                val best = uniqueSorted.firstOrNull() ?: provider.defaultModel
+                LiveModelFetchResult(
+                    models = uniqueSorted.ifEmpty { listOf(provider.defaultModel) },
+                    recommendedModel = best,
+                    message = "Connected! Found ${uniqueSorted.size} live ${provider.displayName} models."
+                )
+            }
+        }
+
+    private fun scoreModelPriority(id: String): Int {
+        val s = id.lowercase()
+        var score = 0
+        if (s.contains("2.5-pro") || s.contains("claude-sonnet-4") || s.contains("claude-opus-4") || s.contains("gpt-5") || s.contains("o3") || s.contains("r1") || s.contains("grok-4") || s.contains("grok-3")) score += 80
+        if (s.contains("coder") || s.contains("codex")) score += 50
+        if (s.contains("2.5-flash") || s.contains("gpt-4.1") || s.contains("gpt-4o") || s.contains("sonnet") || s.contains("deepseek-chat") || s.contains("qwen-max") || s.contains("qwen3")) score += 45
+        if (s.contains("pro") || s.contains("max") || s.contains("plus") || s.contains("latest")) score += 20
+        if (s.contains("mini") || s.contains("flash") || s.contains("lite")) score += 10
+        if (s.contains("preview") || s.contains("exp")) score -= 2
+        return score
     }
 
     suspend fun callSingle(
         entry: ApiKeyEntry,
         systemPrompt: String,
         userPrompt: String,
+        overrideModel: String? = null,
         imageBase64: String? = null
     ): AiResponse = withContext(Dispatchers.IO) {
-        val targetModel = entry.model.ifBlank { entry.provider.defaultModel }
+        val targetModel = overrideModel?.takeIf { it.isNotBlank() }
+            ?: entry.model.ifBlank { entry.availableModels.firstOrNull() ?: entry.provider.defaultModel }
         val boundedSys = enforceMaxWords(systemPrompt, 10000)
 
         when (entry.provider) {
@@ -99,8 +210,8 @@ class AiProviderRepository {
 
         val deferred = active.map { entry ->
             async {
-                runCatching { callSingle(entry, systemPrompt, userPrompt, imageBase64) }
-                    .map { entry.label.ifBlank { "${entry.provider.displayName}/${entry.model}" } to it }
+                runCatching { callSingle(entry, systemPrompt, userPrompt, imageBase64 = imageBase64) }
+                    .map { "${entry.provider.displayName}/${entry.model.ifBlank { entry.provider.defaultModel }}" to it }
             }
         }
         val outcomes = deferred.awaitAll()
@@ -128,17 +239,17 @@ class AiProviderRepository {
 
         val mergePrompt = buildString {
             appendLine("You are Fry Pan's Together AI Synthesizer.")
-            appendLine("Merge the strongest architecture, physics, logic, security, and code from every model below into one unified, complete solution:")
+            appendLine("Combine the strongest architecture, logic, physics, file implementations, and bug fixes from every model below into one complete, error-free answer:")
             appendLine()
             succeeded.forEachIndexed { index, (label, resp) ->
                 appendLine("=== MODEL ${index + 1}: $label ===")
-                appendLine(resp.text.take(5000))
+                appendLine(resp.text.take(6500))
                 appendLine()
             }
         }
 
         val finalOutput = runCatching {
-            callSingle(active.first(), systemPrompt, mergePrompt, null).text
+            callSingle(active.first(), systemPrompt, mergePrompt).text
         }.getOrElse {
             succeeded.joinToString("\n\n---\n\n") { (label, resp) -> "### $label\n\n${resp.text}" }
         }
@@ -165,7 +276,7 @@ class AiProviderRepository {
         if (systemPrompt.isNotBlank()) {
             messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         }
-        if (imageBase64 != null && imageBase64.isNotBlank()) {
+        if (!imageBase64.isNullOrBlank()) {
             val contentArr = JSONArray()
                 .put(JSONObject().put("type", "text").put("text", userPrompt))
                 .put(
@@ -181,7 +292,7 @@ class AiProviderRepository {
         val payload = JSONObject()
             .put("model", targetModel)
             .put("messages", messages)
-            .put("temperature", 0.4)
+            .put("temperature", 0.35)
 
         val rb = Request.Builder()
             .url(url)
@@ -199,7 +310,7 @@ class AiProviderRepository {
         client.newCall(rb.build()).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("${entry.provider.displayName} HTTP ${resp.code}: ${raw.take(240)}")
+                throw IllegalStateException("${entry.provider.displayName} HTTP ${resp.code}: ${raw.take(260)}")
             }
             val obj = JSONObject(raw)
             val text = obj.optJSONArray("choices")
@@ -233,7 +344,7 @@ class AiProviderRepository {
 
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-            .put("generationConfig", JSONObject().put("temperature", 0.4))
+            .put("generationConfig", JSONObject().put("temperature", 0.35))
         if (systemPrompt.isNotBlank()) {
             body.put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
         }
@@ -242,7 +353,7 @@ class AiProviderRepository {
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Gemini HTTP ${resp.code}: ${raw.take(240)}")
+                throw IllegalStateException("Gemini HTTP ${resp.code}: ${raw.take(260)}")
             }
             val obj = JSONObject(raw)
             val outParts = obj.optJSONArray("candidates")
@@ -285,7 +396,7 @@ class AiProviderRepository {
 
         val body = JSONObject()
             .put("model", targetModel)
-            .put("max_tokens", 4096)
+            .put("max_tokens", 8192)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
         if (systemPrompt.isNotBlank()) body.put("system", systemPrompt)
 
@@ -299,7 +410,7 @@ class AiProviderRepository {
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Claude HTTP ${resp.code}: ${raw.take(240)}")
+                throw IllegalStateException("Claude HTTP ${resp.code}: ${raw.take(260)}")
             }
             val obj = JSONObject(raw)
             val blocks = obj.optJSONArray("content")

@@ -28,7 +28,8 @@ class FryPanApp : Application() {
 
     companion object {
         const val CHANNEL_MODEL_DOWNLOADS = "frypan_model_downloads"
-        const val FRYPAN_RELEASES_URL = "https://github.com/long-life-2004/Yes/releases/latest"
+        const val FRYPAN_RELEASES_URL = "https://github.com/long-life-2004/Yes/releases/tag/fry-pan-v1.1.0"
+        const val FRYPAN_APK_DIRECT_URL = "https://github.com/long-life-2004/Yes/releases/download/fry-pan-v1.1.0/FryPan-v1.1.0.apk"
         const val FRYPAN_REPO_URL = "https://github.com/long-life-2004/Yes"
     }
 }

@@ -16,7 +16,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class FryPanDatabase(context: Context) :
-    SQLiteOpenHelper(context, "frypan_local.db", null, 1) {
+    SQLiteOpenHelper(context, "frypan_local.db", null, 2) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -35,6 +35,7 @@ class FryPanDatabase(context: Context) :
                 cloud_reason TEXT,
                 svg_icon TEXT NOT NULL,
                 files_json TEXT NOT NULL,
+                narration TEXT NOT NULL DEFAULT '',
                 apk_url TEXT,
                 repo_url TEXT,
                 created_at INTEGER NOT NULL
@@ -49,6 +50,7 @@ class FryPanDatabase(context: Context) :
                 content TEXT NOT NULL,
                 model_used TEXT NOT NULL,
                 image_uri TEXT,
+                attached_file_name TEXT,
                 research_json TEXT NOT NULL,
                 timestamp INTEGER NOT NULL
             )
@@ -73,7 +75,12 @@ class FryPanDatabase(context: Context) :
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            runCatching { db.execSQL("ALTER TABLE projects ADD COLUMN narration TEXT NOT NULL DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE chat_messages ADD COLUMN attached_file_name TEXT") }
+        }
+    }
 
     fun saveProject(project: GeneratedProject) {
         val cv = ContentValues().apply {
@@ -88,6 +95,7 @@ class FryPanDatabase(context: Context) :
             put("cloud_reason", project.cloudReason)
             put("svg_icon", project.svgIcon)
             put("files_json", json.encodeToString(project.files))
+            put("narration", project.narration)
             put("apk_url", project.apkUrl)
             put("repo_url", project.repoUrl)
             put("created_at", project.createdAt)
@@ -102,6 +110,7 @@ class FryPanDatabase(context: Context) :
                 val filesJson = c.getString(c.getColumnIndexOrThrow("files_json"))
                 val files = runCatching { json.decodeFromString<List<ProjectFile>>(filesJson) }
                     .getOrDefault(emptyList())
+                val narrIdx = c.getColumnIndex("narration")
                 list.add(
                     GeneratedProject(
                         id = c.getString(c.getColumnIndexOrThrow("id")),
@@ -115,6 +124,7 @@ class FryPanDatabase(context: Context) :
                         cloudReason = c.getString(c.getColumnIndexOrThrow("cloud_reason")),
                         svgIcon = c.getString(c.getColumnIndexOrThrow("svg_icon")),
                         files = files,
+                        narration = if (narrIdx >= 0) c.getString(narrIdx).orEmpty() else "",
                         apkUrl = c.getString(c.getColumnIndexOrThrow("apk_url")),
                         repoUrl = c.getString(c.getColumnIndexOrThrow("repo_url")),
                         createdAt = c.getLong(c.getColumnIndexOrThrow("created_at"))
@@ -136,6 +146,7 @@ class FryPanDatabase(context: Context) :
             put("content", msg.content)
             put("model_used", msg.modelUsed)
             put("image_uri", msg.imageUri)
+            put("attached_file_name", msg.attachedFileName)
             put("research_json", json.encodeToString(msg.researchResults))
             put("timestamp", msg.timestamp)
         }
@@ -148,6 +159,7 @@ class FryPanDatabase(context: Context) :
             while (c.moveToNext()) {
                 val rJson = c.getString(c.getColumnIndexOrThrow("research_json"))
                 val res = runCatching { json.decodeFromString<List<ResearchResult>>(rJson) }.getOrDefault(emptyList())
+                val attIdx = c.getColumnIndex("attached_file_name")
                 list.add(
                     ChatMessage(
                         id = c.getString(c.getColumnIndexOrThrow("id")),
@@ -155,6 +167,7 @@ class FryPanDatabase(context: Context) :
                         content = c.getString(c.getColumnIndexOrThrow("content")),
                         modelUsed = c.getString(c.getColumnIndexOrThrow("model_used")),
                         imageUri = c.getString(c.getColumnIndexOrThrow("image_uri")),
+                        attachedFileName = if (attIdx >= 0) c.getString(attIdx) else null,
                         researchResults = res,
                         timestamp = c.getLong(c.getColumnIndexOrThrow("timestamp"))
                     )

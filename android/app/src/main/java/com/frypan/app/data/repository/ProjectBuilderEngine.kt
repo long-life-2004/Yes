@@ -2,6 +2,7 @@ package com.frypan.app.data.repository
 
 import android.content.Context
 import android.util.Base64
+import com.frypan.app.data.model.AttachedFile
 import com.frypan.app.data.model.BuildType
 import com.frypan.app.data.model.CloudAnalysis
 import com.frypan.app.data.model.CloudOption
@@ -14,6 +15,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -21,10 +23,60 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+data class ValidationIssue(
+    val filePath: String,
+    val message: String
+)
+
 class ProjectBuilderEngine(private val context: Context) {
 
     private val client = OkHttpClient()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    /**
+     * Automatically selects the ideal language & stack based on Target Device, Build Type,
+     * and any technologies mentioned in the prompt — zero manual selection required!
+     */
+    fun autoSelectStack(prompt: String, buildType: BuildType, targetDevice: TargetDevice): String {
+        val p = prompt.lowercase()
+        val explicit = when {
+            p.contains("flutter") || p.contains("dart") -> "Flutter (Dart)"
+            p.contains("react native") -> "React Native (TypeScript)"
+            p.contains("maui") || p.contains(".net") -> ".NET MAUI (C#)"
+            p.contains("godot") || p.contains("gdscript") -> "GDScript (Godot 4)"
+            p.contains("unity") -> "C# (Unity Engine)"
+            p.contains("unreal") -> "C++ (Unreal Engine)"
+            p.contains("objective-c") || p.contains("objc") -> "Objective-C"
+            p.contains("swiftui") || p.contains("swift") -> "Swift / SwiftUI"
+            p.contains("jetpack") || p.contains("compose") -> "Kotlin (Jetpack Compose)"
+            p.contains("kotlin") -> "Kotlin (Android SDK)"
+            p.contains("java ") -> "Java (Android SDK)"
+            p.contains("ndk") || p.contains("c++") -> "C++ (NDK / Native)"
+            p.contains("python") || p.contains("pygame") || p.contains("kivy") || p.contains("fastapi") -> "Python"
+            p.contains("rust") -> "Rust + Native Wrapper"
+            p.contains("golang") || Regex("\\bgo\\b").containsMatchIn(p) -> "Go + Mobile Client"
+            p.contains("typescript") -> "TypeScript + Hybrid"
+            p.contains("html") || p.contains("canvas") || p.contains("webgl") || p.contains("three.js") -> "HTML / CSS / JS"
+            p.contains("php") -> "PHP + Mobile Client"
+            p.contains("ruby") -> "Ruby + Mobile Client"
+            p.contains("lua") || p.contains("love2d") -> "Lua + Mobile Engine"
+            else -> null
+        }
+        if (explicit != null) return explicit
+
+        return when (buildType) {
+            BuildType.GAME -> when (targetDevice) {
+                TargetDevice.ANDROID -> "Kotlin + HTML5/Canvas Physics Engine"
+                TargetDevice.IOS -> "Swift / SpriteKit + HTML5 Preview"
+                TargetDevice.BOTH -> "Flutter / HTML5 Canvas + Native Wrappers (Android & iOS)"
+            }
+            BuildType.APPLICATION -> when (targetDevice) {
+                TargetDevice.ANDROID -> "Kotlin (Jetpack Compose) + Node.js API + SQLite"
+                TargetDevice.IOS -> "Swift / SwiftUI + Node.js API + SQLite"
+                TargetDevice.BOTH -> "Flutter (Dart) + Kotlin/Swift Targets + Node.js API"
+            }
+        }
+    }
 
     fun analyzeCloudRequirement(prompt: String): CloudAnalysis {
         val reasons = mutableListOf<String>()
@@ -51,6 +103,97 @@ class ProjectBuilderEngine(private val context: Context) {
         } else emptyList()
 
         return CloudAnalysis(requiresCloud = reasons.isNotEmpty(), reasons = reasons, options = options)
+    }
+
+    /**
+     * Parses structured multi-file output emitted by powerful AI models:
+     * <<<FILE: path/to/file.ext>>>
+     * ...code...
+     * <<<END_FILE>>>
+     */
+    fun parseAiFiles(aiText: String): List<ProjectFile> {
+        val result = mutableListOf<ProjectFile>()
+        val blockRegex = Regex("<<<FILE:\\s*([^>\\n]+?)\\s*>>>\\s*\\n([\\s\\S]*?)\\n?<<<END_FILE>>>")
+        blockRegex.findAll(aiText).forEach { match ->
+            val path = match.groupValues[1].trim().removePrefix("/").removePrefix("./")
+            var body = match.groupValues[2]
+            if (body.startsWith("```")) {
+                body = body.substringAfter("\n").substringBeforeLast("```")
+            }
+            if (path.isNotBlank() && body.isNotBlank()) {
+                result.add(ProjectFile(path, guessLang(path), body.trimEnd() + "\n"))
+            }
+        }
+        if (result.isNotEmpty()) return result
+
+        // Fallback: look for markdown headers or comments naming a file right before a code fence
+        val fenceRegex = Regex("(?:###?\\s*`?([a-zA-Z0-9_./-]+\\.[a-zA-Z0-9]+)`?\\s*\\n)```[a-zA-Z0-9_-]*\\n([\\s\\S]*?)```")
+        fenceRegex.findAll(aiText).forEach { match ->
+            val path = match.groupValues[1].trim().removePrefix("/")
+            val body = match.groupValues[2]
+            if (path.isNotBlank() && body.isNotBlank()) {
+                result.add(ProjectFile(path, guessLang(path), body.trimEnd() + "\n"))
+            }
+        }
+        return result
+    }
+
+    fun extractNarration(aiText: String): String {
+        val stripped = aiText
+            .replace(Regex("<<<FILE:[\\s\\S]*?<<<END_FILE>>>"), "")
+            .replace(Regex("```[\\s\\S]*?```"), "")
+            .trim()
+        return stripped.take(1800)
+    }
+
+    /**
+     * Real static verification pass over generated project files so the autonomous
+     * builder can detect syntax/JSON/SVG/manifest issues and self-repair them!
+     */
+    fun validateProjectFiles(files: List<ProjectFile>): List<ValidationIssue> {
+        val issues = mutableListOf<ValidationIssue>()
+        files.forEach { file ->
+            val lower = file.path.lowercase()
+            if (file.content.isBlank()) {
+                issues.add(ValidationIssue(file.path, "File is empty."))
+                return@forEach
+            }
+            if (lower.endsWith(".json")) {
+                val trimmed = file.content.trim()
+                val ok = runCatching {
+                    if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed)
+                }.isSuccess
+                if (!ok) issues.add(ValidationIssue(file.path, "Invalid JSON syntax."))
+            }
+            if (lower.endsWith(".svg")) {
+                if (!file.content.contains("<svg") || !file.content.contains("</svg>")) {
+                    issues.add(ValidationIssue(file.path, "SVG is missing <svg> or </svg> tags."))
+                }
+                if (!file.content.contains("viewBox=")) {
+                    issues.add(ValidationIssue(file.path, "SVG missing viewBox for 1:1 scaling."))
+                }
+            }
+            if (lower.endsWith("androidmanifest.xml")) {
+                if (!file.content.contains("<manifest") || !file.content.contains("</manifest>")) {
+                    issues.add(ValidationIssue(file.path, "AndroidManifest.xml missing root <manifest> tags."))
+                }
+            }
+            if (lower.endsWith(".kt") || lower.endsWith(".java") || lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".swift") || lower.endsWith(".dart") || lower.endsWith(".cs") || lower.endsWith(".cpp")) {
+                val openB = file.content.count { it == '{' }
+                val closeB = file.content.count { it == '}' }
+                if (openB != closeB) {
+                    issues.add(ValidationIssue(file.path, "Unbalanced curly braces: $openB '{' vs $closeB '}'."))
+                }
+            }
+        }
+        return issues
+    }
+
+    fun mergeFiles(base: List<ProjectFile>, updates: List<ProjectFile>): List<ProjectFile> {
+        val map = linkedMapOf<String, ProjectFile>()
+        base.forEach { map[it.path] = it }
+        updates.forEach { map[it.path] = it }
+        return map.values.toList()
     }
 
     fun generateSvgIcon(
@@ -159,32 +302,36 @@ class ProjectBuilderEngine(private val context: Context) {
         prompt: String,
         buildType: BuildType,
         targetDevice: TargetDevice,
-        language: String,
+        detectedStack: String,
         storageMode: String,
         cloudProvider: String?,
         cloudReason: String?,
         customLogoPrompt: String,
-        aiImplementationNotes: String = ""
+        attachment: AttachedFile? = null,
+        aiGeneratedFiles: List<ProjectFile> = emptyList(),
+        aiImplementationNotes: String = "",
+        narration: String = ""
     ): GeneratedProject {
-        val name = requestedName.trim().ifBlank { deriveName(prompt, buildType) }
+        val name = requestedName.trim().ifBlank { deriveName(prompt, buildType, attachment) }
         val slug = slugify(name)
         val pkg = "com.frypan.generated.${slug.replace("-", "").ifBlank { "app" }}"
         val svg = generateSvgIcon(name, prompt, buildType, customLogoPrompt)
         val previewHtml = buildPreviewHtml(name, buildType, prompt)
 
-        val files = mutableListOf(
+        val baseFiles = mutableListOf(
             ProjectFile(
                 path = "README.md",
                 language = "markdown",
                 content = buildString {
                     appendLine("# $name")
                     appendLine()
-                    appendLine("Built with **Fry Pan AI App Builder**.")
+                    appendLine("Built with **Fry Pan Autonomous AI App & Game Builder**.")
                     appendLine()
                     appendLine("- Type: **${buildType.label}**")
                     appendLine("- Target: **${targetDevice.label}**")
-                    appendLine("- Language: **$language**")
+                    appendLine("- Auto-Selected Stack: **$detectedStack**")
                     appendLine("- Storage: **${if (storageMode == "cloud") "Cloud (${cloudProvider ?: "Configured"})" else "Local On-Device (SQLite)"}**")
+                    if (attachment != null) appendLine("- Upgraded from upload: **${attachment.name}** (${attachment.summary})")
                     appendLine()
                     appendLine("## Prompt")
                     appendLine(prompt)
@@ -198,6 +345,7 @@ class ProjectBuilderEngine(private val context: Context) {
                 """
                 {
                   "app": "$name",
+                  "stack": "$detectedStack",
                   "storage": "$storageMode",
                   "cloudProvider": ${cloudProvider?.let { "\"$it\"" } ?: "null"},
                   "endpoints": [
@@ -246,13 +394,14 @@ class ProjectBuilderEngine(private val context: Context) {
         )
 
         if (targetDevice == TargetDevice.ANDROID || targetDevice == TargetDevice.BOTH) {
-            files += listOf(
+            baseFiles += listOf(
                 ProjectFile(
                     "android/app/src/main/AndroidManifest.xml",
                     "xml",
                     """
                     <?xml version="1.0" encoding="utf-8"?>
                     <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                      <uses-permission android:name="android.permission.INTERNET" />
                       <application android:label="$name" android:theme="@android:style/Theme.Material.Light.NoActionBar">
                         <activity android:name=".MainActivity" android:exported="true">
                           <intent-filter>
@@ -325,7 +474,7 @@ class ProjectBuilderEngine(private val context: Context) {
         }
 
         if (targetDevice == TargetDevice.IOS || targetDevice == TargetDevice.BOTH) {
-            files += ProjectFile(
+            baseFiles += ProjectFile(
                 "ios/$slug/ContentView.swift",
                 "swift",
                 """
@@ -335,7 +484,7 @@ class ProjectBuilderEngine(private val context: Context) {
                     var body: some View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("$name").font(.largeTitle.bold())
-                            Text("Built for ${targetDevice.label} with $language")
+                            Text("Built for ${targetDevice.label} ($detectedStack)")
                             Text("Storage: $storageMode")
                         }
                         .padding()
@@ -347,50 +496,30 @@ class ProjectBuilderEngine(private val context: Context) {
             )
         }
 
-        if (language.contains("gdscript", true)) {
-            files += ProjectFile(
-                "game/main.gd",
-                "gdscript",
-                """
-                extends CharacterBody2D
-
-                @export var move_speed := 320.0
-                @export var gravity := 980.0
-                @export var jump_velocity := -480.0
-
-                func _physics_process(delta: float) -> void:
-                    if not is_on_floor():
-                        velocity.y += gravity * delta
-                    var direction := Input.get_axis("ui_left", "ui_right")
-                    velocity.x = direction * move_speed
-                    if Input.is_action_just_pressed("ui_accept") and is_on_floor():
-                        velocity.y = jump_velocity
-                    move_and_slide()
-                """.trimIndent()
-            )
+        // Start with uploaded ZIP/APK extracted source files if upgrading an existing project!
+        var merged = if (attachment != null && attachment.extractedFiles.isNotEmpty()) {
+            mergeFiles(baseFiles, attachment.extractedFiles)
+        } else {
+            baseFiles
         }
 
-        if (language.contains("flutter", true) || language.contains("dart", true)) {
-            files += ProjectFile(
-                "flutter/lib/main.dart",
-                "dart",
-                """
-                import 'package:flutter/material.dart';
-
-                void main() => runApp(const MaterialApp(
-                  home: Scaffold(
-                    backgroundColor: Colors.white,
-                    body: Center(
-                      child: Text('$name', style: TextStyle(color: Colors.black, fontSize: 24, fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                ));
-                """.trimIndent()
-            )
+        // Overlay REAL AI-generated files directly into the project tree!
+        if (aiGeneratedFiles.isNotEmpty()) {
+            merged = mergeFiles(merged, aiGeneratedFiles)
         }
 
         if (aiImplementationNotes.isNotBlank()) {
-            files += ProjectFile("docs/AI_CODE_AND_ARCHITECTURE.md", "markdown", aiImplementationNotes)
+            merged = mergeFiles(
+                merged,
+                listOf(ProjectFile("docs/AI_PLAN_AND_NOTES.md", "markdown", aiImplementationNotes))
+            )
+        }
+
+        if (attachment?.kind == "apk") {
+            merged = mergeFiles(
+                merged,
+                listOf(ProjectFile("docs/APK_STATIC_ANALYSIS.md", "markdown", attachment.textContent))
+            )
         }
 
         return GeneratedProject(
@@ -399,12 +528,13 @@ class ProjectBuilderEngine(private val context: Context) {
             prompt = prompt,
             buildType = buildType,
             targetDevice = targetDevice,
-            language = language,
+            language = detectedStack,
             storageMode = storageMode,
             cloudProvider = if (storageMode == "cloud") cloudProvider else null,
             cloudReason = cloudReason,
             svgIcon = svg,
-            files = files
+            files = merged,
+            narration = narration
         )
     }
 
@@ -473,12 +603,41 @@ class ProjectBuilderEngine(private val context: Context) {
         repoUrl to releaseUrl
     }
 
+    private fun guessLang(path: String): String = when {
+        path.endsWith(".kt") || path.endsWith(".kts") -> "kotlin"
+        path.endsWith(".java") -> "java"
+        path.endsWith(".swift") -> "swift"
+        path.endsWith(".m") || path.endsWith(".mm") -> "objc"
+        path.endsWith(".dart") -> "dart"
+        path.endsWith(".ts") || path.endsWith(".tsx") -> "typescript"
+        path.endsWith(".js") || path.endsWith(".jsx") -> "javascript"
+        path.endsWith(".py") -> "python"
+        path.endsWith(".cs") -> "csharp"
+        path.endsWith(".cpp") || path.endsWith(".h") || path.endsWith(".c") -> "cpp"
+        path.endsWith(".gd") -> "gdscript"
+        path.endsWith(".rs") -> "rust"
+        path.endsWith(".go") -> "go"
+        path.endsWith(".html") -> "html"
+        path.endsWith(".css") -> "css"
+        path.endsWith(".xml") -> "xml"
+        path.endsWith(".svg") -> "svg"
+        path.endsWith(".json") -> "json"
+        path.endsWith(".sql") -> "sql"
+        path.endsWith(".yml") || path.endsWith(".yaml") -> "yaml"
+        path.endsWith(".md") -> "markdown"
+        else -> "text"
+    }
+
     private fun slugify(s: String): String =
         s.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(36).ifBlank { "frypan-app" }
 
-    private fun deriveName(prompt: String, type: BuildType): String {
+    private fun deriveName(prompt: String, type: BuildType, attachment: AttachedFile?): String {
+        if (attachment != null && (attachment.kind == "zip" || attachment.kind == "apk")) {
+            val base = attachment.name.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9]+"), " ").trim()
+            if (base.isNotBlank()) return "$base Upgraded"
+        }
         val cleaned = prompt
-            .replace(Regex("^(build|create|make|develop|generate)\\s+(me\\s+)?(an?|the)?\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(build|create|make|develop|generate|upgrade|fix)\\s+(me\\s+)?(an?|the)?\\s*", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\b(android|ios|app|application|game|with|for)\\b", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("\\s+"), " ")
             .trim()

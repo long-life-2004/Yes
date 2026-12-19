@@ -62,33 +62,37 @@ jobs:
       - name: Prepare named APK artifacts
         run: |
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.0.0.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.0.0-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.1.0.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.1.0-debug.apk
           ls -lh release-assets/
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FryPan-Android-APK
+          name: FryPan-Android-APK-v1.1.0
           path: release-assets/*.apk
           retention-days: 90
 
       - name: Publish GitHub Release with direct APK download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fry-pan-v1.0.0
-          name: "Fry Pan v1.0.0 — Android AI App & Game Builder"
+          tag_name: fry-pan-v1.1.0
+          name: "Fry Pan v1.1.0 — Upgraded AI App & Game Builder"
           body: |
-            ## Fry Pan v1.0.0 (Android APK)
+            ## Fry Pan v1.1.0 (Android APK)
 
-            Minimalist Black-on-White full-stack AI App & Game Builder, Coding Playground, and AI Chat.
+            ### What's New in v1.1.0
+            - **Fixed button text visibility** across Settings (System Prompt, Backend URL, Local Inference URL, GitHub APK Builder) and all screens (UI design kept identical: pure white background & black ink).
+            - **Microphone moved to the right** (right next to the Send button).
+            - **Zero-typing live API model auto-detection** — select company (Gemini, OpenRouter, ChatGPT, Grok, DeepSeek, Kimi, Claude, Qwen) and paste your API key to fetch and connect all real live models automatically.
+            - **Zero manual language selection** — just pick Application/Game and Android/iOS/Both; Fry Pan auto-selects the ideal stack & supports all programming languages.
+            - **Universal File Upload** — upload from **Gallery** or **File Manager** (`.zip`, `.apk`, code, JSON, XML, TXT, images, any file); AI reads, analyzes, performs defensive static inspection on APKs, and edits/upgrades full ZIP projects!
+            - **Autonomous Agentic Builder** — emits real multi-file code, narrates what it builds in plain text, runs static verification checks, and performs an automatic self-fix pass on errors.
 
-            **Direct Download:** Click `FryPan-v1.0.0.apk` below to download and install directly on Android 8.0+ (API 26+).
-
-            Built automatically via GitHub Actions from `${{ github.ref_name }}` (`${{ github.sha }}`).
+            **Direct Download:** Click `FryPan-v1.1.0.apk` below to download and install directly on Android 8.0+ (API 26+).
           files: |
-            release-assets/FryPan-v1.0.0.apk
-            release-assets/FryPan-v1.0.0-debug.apk
+            release-assets/FryPan-v1.1.0.apk
+            release-assets/FryPan-v1.1.0-debug.apk
             brand/fry-pan-icon-512.png
             brand/fry-pan-logo.svg
           prerelease: false
