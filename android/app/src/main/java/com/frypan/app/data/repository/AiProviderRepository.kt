@@ -36,15 +36,15 @@ data class AiResponse(
 
 class AiProviderRepository {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(240, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private val probeClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(18, TimeUnit.SECONDS)
-        .writeTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
         .build()
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
@@ -66,9 +66,9 @@ class AiProviderRepository {
     }
 
     /**
-     * Connects to the provider, reads ALL models from the company (live + classic-to-latest),
-     * then ACTUALLY PROBES them one by one using THAT exact API key until it finds the
-     * 1 real model that responds HTTP 200 OK!
+     * Connects to the provider, gathers ALL models (live /models + latest-to-oldest catalog),
+     * sorts STRICTLY newest/latest → previous → older → oldest, and actually probes each
+     * model with THAT exact API key until it locks onto the NEWEST real working model!
      */
     suspend fun connectAndDetectWorkingModel(
         provider: ProviderType,
@@ -78,37 +78,35 @@ class AiProviderRepository {
         val apiKey = rawApiKey.trim()
         require(apiKey.isNotEmpty()) { "Please paste an API key first." }
 
-        onStatus("Scanning ${provider.displayName} models...")
+        onStatus("Scanning latest ${provider.displayName} models...")
         val liveModels = runCatching { fetchRawModelIds(provider, apiKey) }.getOrElse { err ->
             val msg = err.message.orEmpty()
-            // Hard auth failure: fail immediately instead of wasting probes
             if (msg.contains("401") || msg.contains("API_KEY_INVALID", true) || msg.contains("invalid_api_key", true) || msg.contains("Unauthorized", true)) {
                 throw IllegalStateException("Invalid ${provider.displayName} API key — please check and try again.")
             }
             emptyList()
         }
 
-        val candidates = buildPrioritizedCandidates(provider, liveModels)
+        val candidates = buildLatestFirstCandidates(provider, liveModels)
         if (candidates.isEmpty()) {
             throw IllegalStateException("No models found for ${provider.displayName}.")
         }
 
         var lastErr = "No model responded with HTTP 200."
-        val maxToProbe = minOf(candidates.size, 18)
+        val maxToProbe = minOf(candidates.size, 30)
 
         for (idx in 0 until maxToProbe) {
             val candidate = candidates[idx]
-            onStatus("Verifying (${idx + 1}/$maxToProbe): $candidate")
+            onStatus("Testing latest → older (${idx + 1}/$maxToProbe): $candidate")
             val probeOutcome = probeSingleModel(provider, apiKey, candidate)
             if (probeOutcome == null) {
                 return@withContext VerifiedConnectionResult(
                     workingModel = candidate,
                     testedCount = idx + 1,
-                    message = "Connected to ${provider.displayName} · $candidate"
+                    message = "Connected to latest working: ${provider.displayName} · $candidate"
                 )
             }
             lastErr = probeOutcome
-            // If key itself is flatly unauthorized (401), abort immediately
             if (probeOutcome.contains("401") || probeOutcome.contains("API_KEY_INVALID", true) || probeOutcome.contains("invalid_api_key", true)) {
                 throw IllegalStateException("Invalid ${provider.displayName} API key: $probeOutcome")
             }
@@ -117,104 +115,279 @@ class AiProviderRepository {
         throw IllegalStateException("No working model accepted this ${provider.displayName} key. Last error: $lastErr")
     }
 
-    private fun buildPrioritizedCandidates(provider: ProviderType, liveModels: List<String>): List<String> {
-        val knownFallbacks = when (provider) {
+    /**
+     * Strictly orders candidates NEWEST/LATEST first → previous → older → oldest.
+     */
+    private fun buildLatestFirstCandidates(provider: ProviderType, liveModels: List<String>): List<String> {
+        val latestCatalog = when (provider) {
             ProviderType.GEMINI -> listOf(
-                "gemini-2.5-flash",
+                "gemini-3-pro-preview",
+                "gemini-3-flash-preview",
                 "gemini-2.5-pro",
+                "gemini-2.5-flash",
                 "gemini-2.5-flash-lite",
+                "gemini-2.0-pro-exp",
                 "gemini-2.0-flash",
                 "gemini-2.0-flash-lite",
+                "gemini-1.5-pro",
                 "gemini-1.5-flash",
                 "gemini-1.5-flash-8b",
-                "gemini-1.5-pro",
                 "gemini-pro"
             )
             ProviderType.OPENAI -> listOf(
-                "gpt-4.1-mini",
-                "gpt-4.1",
-                "gpt-4o-mini",
-                "gpt-4o",
-                "gpt-4.1-nano",
-                "gpt-5-mini",
+                "gpt-5.2",
+                "gpt-5.1",
                 "gpt-5",
+                "gpt-5-mini",
+                "gpt-5-nano",
                 "o4-mini",
+                "o3-pro",
+                "o3",
                 "o3-mini",
+                "gpt-4.5-preview",
+                "gpt-4.1",
+                "gpt-4.1-mini",
+                "gpt-4.1-nano",
+                "gpt-4o",
+                "gpt-4o-mini",
+                "o1",
+                "o1-mini",
                 "gpt-4-turbo",
+                "gpt-4",
                 "gpt-3.5-turbo"
             )
             ProviderType.CLAUDE -> listOf(
+                "claude-opus-4-5",
+                "claude-sonnet-4-5",
+                "claude-haiku-4-5",
+                "claude-opus-4-1",
+                "claude-opus-4-20250514",
                 "claude-sonnet-4-20250514",
                 "claude-3-7-sonnet-latest",
                 "claude-3-5-sonnet-latest",
                 "claude-3-5-haiku-latest",
                 "claude-3-5-sonnet-20241022",
-                "claude-3-haiku-20240307",
-                "claude-3-opus-20240229"
+                "claude-3-opus-20240229",
+                "claude-3-haiku-20240307"
             )
             ProviderType.GROK -> listOf(
-                "grok-3-mini",
+                "grok-4",
+                "grok-4-fast-reasoning",
                 "grok-3",
+                "grok-3-mini",
                 "grok-2-latest",
                 "grok-2-1212",
                 "grok-beta"
             )
             ProviderType.DEEPSEEK -> listOf(
+                "deepseek-reasoner",
                 "deepseek-chat",
-                "deepseek-reasoner"
+                "deepseek-coder"
             )
             ProviderType.KIMI -> listOf(
-                "moonshot-v1-8k",
-                "moonshot-v1-32k",
+                "kimi-k2-0905-preview",
+                "kimi-k2-0711-preview",
+                "kimi-latest",
                 "moonshot-v1-128k",
-                "kimi-latest"
+                "moonshot-v1-32k",
+                "moonshot-v1-8k"
             )
             ProviderType.QWEN -> listOf(
-                "qwen-plus",
-                "qwen-turbo",
+                "qwen3-max",
+                "qwen3-coder-plus",
+                "qwen3-235b-a22b",
                 "qwen-max",
+                "qwen-plus",
                 "qwen-coder-plus",
+                "qwen-turbo",
                 "qwen2.5-coder-32b-instruct",
                 "qwen2.5-72b-instruct"
             )
             ProviderType.OPENROUTER -> listOf(
+                "anthropic/claude-sonnet-4.5",
+                "openai/gpt-5",
+                "google/gemini-2.5-pro",
+                "google/gemini-2.5-flash",
+                "x-ai/grok-4",
+                "openai/gpt-4.1",
+                "openai/gpt-4o",
                 "openai/gpt-4o-mini",
-                "google/gemini-2.0-flash-001",
-                "anthropic/claude-3.5-haiku",
-                "meta-llama/llama-3.3-70b-instruct:free",
                 "deepseek/deepseek-chat-v3-0324:free",
-                "google/gemini-2.0-flash-exp:free",
+                "google/gemini-2.0-flash-001",
+                "meta-llama/llama-3.3-70b-instruct:free",
                 "qwen/qwen-2.5-coder-32b-instruct:free"
             )
             ProviderType.CUSTOM -> emptyList()
         }
 
-        // Filter out non-chat models from live list
+        val excluded = listOf(
+            "embedding", "embed", "whisper", "tts", "audio", "realtime", "transcribe",
+            "imagen", "dall-e", "veo", "sora", "moderation", "aqa", "babbage", "davinci",
+            "vision-preview", "image-generation", "image-preview", "robotics", "computer-use",
+            "music", "video", "search-preview", "native-audio", "dialog", "lyria"
+        )
+
         val filteredLive = liveModels.filter { id ->
             val l = id.lowercase()
-            val excluded = listOf("embedding", "embed", "whisper", "tts", "audio", "realtime", "transcribe", "imagen", "dall-e", "moderation", "aqa", "babbage", "davinci", "vision-preview", "image-generation")
             excluded.none { l.contains(it) }
         }
 
-        // Put known reliable fallbacks that ALSO appear in live list first, then remaining live models sorted, then fallbacks not listed
+        // Combine live models + known latest-to-oldest catalog, then sort strictly NEWEST → OLDEST!
+        val pool = linkedSetOf<String>()
+        pool.addAll(filteredLive)
+        pool.addAll(latestCatalog)
+
+        // Sort strictly descending by real version/generation score, then date stamp, then live presence
         val liveSet = filteredLive.toSet()
-        val ordered = linkedSetOf<String>()
-        if (filteredLive.isNotEmpty()) {
-            knownFallbacks.filter { it in liveSet }.forEach { ordered.add(it) }
-            // Prefer free models next on OpenRouter so free-tier keys connect cleanly
-            if (provider == ProviderType.OPENROUTER) {
-                filteredLive.filter { it.endsWith(":free") }.forEach { ordered.add(it) }
+        return pool.sortedWith(
+            compareByDescending<String> { scoreModelRecencyDesc(it, provider) }
+                .thenByDescending { extractDateStamp(it) }
+                .thenByDescending { if (it in liveSet) 1 else 0 }
+                .thenByDescending { catalogRankBonus(it, latestCatalog) }
+        )
+    }
+
+    /**
+     * Parses numeric generation/version so ANY brand-new model (e.g. gemini-3.x, gpt-5.x,
+     * claude-4.5, grok-4, qwen3.5, deepseek-v4) automatically ranks ABOVE older generations!
+     */
+    private fun scoreModelRecencyDesc(rawId: String, provider: ProviderType): Long {
+        val s = rawId.lowercase()
+        var versionScore = 0L
+
+        when (provider) {
+            ProviderType.GEMINI -> {
+                val m = Regex("gemini[- ](\\d+)(?:\\.(\\d+))?").find(s)
+                if (m != null) {
+                    val maj = m.groupValues[1].toLongOrNull() ?: 0L
+                    val min = m.groupValues[2].toLongOrNull() ?: 0L
+                    versionScore = maj * 1000L + min * 100L
+                }
             }
-            filteredLive.sortedByDescending { scoreModelPriority(it) }.forEach { ordered.add(it) }
+            ProviderType.OPENAI -> {
+                when {
+                    Regex("\\bgpt-(\\d+)(?:\\.(\\d+))?").containsMatchIn(s) -> {
+                        val m = Regex("\\bgpt-(\\d+)(?:\\.(\\d+))?").find(s)!!
+                        val maj = m.groupValues[1].toLongOrNull() ?: 0L
+                        val min = m.groupValues[2].toLongOrNull() ?: 0L
+                        versionScore = maj * 1000L + min * 100L
+                        // gpt-4o sits above plain gpt-4 / gpt-3.5 but below gpt-4.1 / gpt-4.5
+                        if (maj == 4L && min == 0L && s.contains("4o")) versionScore += 5L
+                    }
+                    Regex("\\bo(\\d+)").containsMatchIn(s) -> {
+                        val oVer = Regex("\\bo(\\d+)").find(s)!!.groupValues[1].toLongOrNull() ?: 0L
+                        // o4 ~ 4900, o3 ~ 4800, o1 ~ 4200
+                        versionScore = 4000L + oVer * 220L
+                    }
+                }
+            }
+            ProviderType.CLAUDE -> {
+                // Handles both claude-opus-4-5, claude-sonnet-4-20250514, claude-3-7-sonnet
+                val famFirst = Regex("claude-(?:opus|sonnet|haiku)-(\\d+)(?:-(\\d)(?!\\d))?").find(s)
+                val verFirst = Regex("claude-(\\d+)(?:[.-](\\d))?").find(s)
+                val m = famFirst ?: verFirst
+                if (m != null) {
+                    val maj = m.groupValues[1].toLongOrNull() ?: 0L
+                    val min = m.groupValues[2].toLongOrNull() ?: 0L
+                    versionScore = maj * 1000L + min * 100L
+                }
+            }
+            ProviderType.GROK -> {
+                val m = Regex("grok-(\\d+)(?:\\.(\\d+))?").find(s)
+                if (m != null) {
+                    val maj = m.groupValues[1].toLongOrNull() ?: 0L
+                    val min = m.groupValues[2].toLongOrNull() ?: 0L
+                    versionScore = maj * 1000L + min * 100L
+                } else if (s.contains("beta")) {
+                    versionScore = 1000L
+                }
+            }
+            ProviderType.QWEN -> {
+                val m = Regex("qwen(\\d+)(?:\\.(\\d+))?").find(s)
+                if (m != null) {
+                    val maj = m.groupValues[1].toLongOrNull() ?: 0L
+                    val min = m.groupValues[2].toLongOrNull() ?: 0L
+                    versionScore = maj * 1000L + min * 100L
+                } else if (s.startsWith("qwen-max")) versionScore = 2950L
+                else if (s.startsWith("qwen-plus")) versionScore = 2900L
+                else if (s.startsWith("qwen-coder")) versionScore = 2880L
+                else if (s.startsWith("qwen-turbo")) versionScore = 2800L
+            }
+            ProviderType.KIMI -> {
+                val m = Regex("kimi-k(\\d+)").find(s)
+                if (m != null) versionScore = 4000L + (m.groupValues[1].toLongOrNull() ?: 0L) * 1000L
+                else if (s.contains("kimi-latest")) versionScore = 5000L
+                else if (s.contains("128k")) versionScore = 2300L
+                else if (s.contains("32k")) versionScore = 2200L
+                else if (s.contains("8k")) versionScore = 2100L
+            }
+            ProviderType.DEEPSEEK -> {
+                val v = Regex("v(\\d+)(?:\\.(\\d+))?").find(s)
+                versionScore = when {
+                    s.contains("reasoner") || s.contains("r2") -> 5000L
+                    v != null -> 3000L + (v.groupValues[1].toLongOrNull() ?: 0L) * 500L + (v.groupValues[2].toLongOrNull() ?: 0L) * 100L
+                    s.contains("chat") -> 4200L
+                    s.contains("coder") -> 4000L
+                    else -> 2000L
+                }
+            }
+            ProviderType.OPENROUTER -> {
+                // Parse any embedded major version across flagship families
+                val gen = Regex("(?:gpt-|gemini-|claude-[a-z]+-|claude-|grok-|qwen|llama-)(\\d+)(?:[.-](\\d))?").find(s)
+                if (gen != null) {
+                    val maj = gen.groupValues[1].toLongOrNull() ?: 0L
+                    val min = gen.groupValues[2].toLongOrNull() ?: 0L
+                    versionScore = maj * 1000L + min * 100L
+                }
+                if (s.endsWith(":free")) versionScore += 120L // Slight bump so free-tier OpenRouter keys connect cleanly on newest free model
+            }
+            ProviderType.CUSTOM -> versionScore = 0L
         }
-        knownFallbacks.forEach { ordered.add(it) }
-        return ordered.toList()
+
+        // Within the exact SAME version generation, prefer flagship / capable models first
+        val tier = when {
+            s.contains("opus") || s.contains("max") || s.contains("ultra") -> 45L
+            s.contains("sonnet") || s.contains("pro") || s.contains("coder") -> 40L
+            s.contains("reasoner") -> 38L
+            s.contains("plus") -> 32L
+            s.contains("flash") && !s.contains("lite") -> 30L
+            s.contains("mini") || s.contains("haiku") || s.contains("turbo") -> 20L
+            s.contains("lite") || s.contains("nano") || s.contains("8b") -> 10L
+            else -> 34L
+        }
+
+        val stabilityPenalty = when {
+            s.contains("-001") -> -2L
+            s.contains("exp") -> -8L
+            s.contains("preview") -> -5L
+            else -> 0L
+        }
+
+        return versionScore + tier + stabilityPenalty
+    }
+
+    private fun extractDateStamp(id: String): Long {
+        val ymd = Regex("(20\\d{2})[-_]?(\\d{2})[-_]?(\\d{2})").find(id)
+        if (ymd != null) {
+            return "${ymd.groupValues[1]}${ymd.groupValues[2]}${ymd.groupValues[3]}".toLongOrNull() ?: 0L
+        }
+        val mmdd = Regex("(20\\d{2})(\\d{2})").find(id)
+        if (mmdd != null) {
+            return "${mmdd.groupValues[1]}${mmdd.groupValues[2]}00".toLongOrNull() ?: 0L
+        }
+        if (id.contains("latest", ignoreCase = true)) return 20990101L
+        return 0L
+    }
+
+    private fun catalogRankBonus(id: String, catalog: List<String>): Int {
+        val idx = catalog.indexOf(id)
+        return if (idx >= 0) (catalog.size - idx) else 0
     }
 
     private fun fetchRawModelIds(provider: ProviderType, apiKey: String): List<String> {
         val req = when (provider) {
             ProviderType.GEMINI -> Request.Builder()
-                .url("${provider.modelsUrl}?key=$apiKey&pageSize=100")
+                .url("${provider.modelsUrl}?key=$apiKey&pageSize=200")
                 .get()
                 .build()
 
@@ -328,19 +501,7 @@ class AiProviderRepository {
     private fun isReasoningModel(modelId: String): Boolean {
         val m = modelId.lowercase()
         return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") ||
-            m.startsWith("gpt-5") || m.contains("/o1") || m.contains("/o3") || m.contains("/o4")
-    }
-
-    private fun scoreModelPriority(id: String): Int {
-        val s = id.lowercase()
-        var score = 0
-        if (s.contains("2.5-flash") || s.contains("4.1-mini") || s.contains("4o-mini") || s.contains("sonnet")) score += 70
-        if (s.contains("coder") || s.contains("codex")) score += 50
-        if (s.contains("2.0-flash") || s.contains("4o") || s.contains("deepseek-chat") || s.contains("qwen-plus") || s.contains("grok-3")) score += 45
-        if (s.contains("pro") || s.contains("max") || s.contains("plus") || s.contains("latest")) score += 20
-        if (s.contains("mini") || s.contains("flash")) score += 10
-        if (s.contains("preview") || s.contains("exp") || s.contains("thinking")) score -= 10
-        return score
+            m.startsWith("gpt-5") || m.contains("/o1") || m.contains("/o3") || m.contains("/o4") || m.contains("/gpt-5")
     }
 
     suspend fun callSingle(
@@ -348,16 +509,17 @@ class AiProviderRepository {
         systemPrompt: String,
         userPrompt: String,
         overrideModel: String? = null,
-        imageBase64: String? = null
+        imageBase64: String? = null,
+        maxTokens: Int = 8192
     ): AiResponse = withContext(Dispatchers.IO) {
         val targetModel = overrideModel?.takeIf { it.isNotBlank() }
             ?: entry.model.ifBlank { entry.provider.defaultModel }
         val boundedSys = enforceMaxWords(systemPrompt, 10000)
 
         when (entry.provider) {
-            ProviderType.GEMINI -> callGemini(entry, targetModel, boundedSys, userPrompt, imageBase64)
-            ProviderType.CLAUDE -> callClaude(entry, targetModel, boundedSys, userPrompt, imageBase64)
-            else -> callOpenAiCompatible(entry, targetModel, boundedSys, userPrompt, imageBase64)
+            ProviderType.GEMINI -> callGemini(entry, targetModel, boundedSys, userPrompt, imageBase64, maxTokens)
+            ProviderType.CLAUDE -> callClaude(entry, targetModel, boundedSys, userPrompt, imageBase64, maxTokens)
+            else -> callOpenAiCompatible(entry, targetModel, boundedSys, userPrompt, imageBase64, maxTokens)
         }
     }
 
@@ -365,7 +527,8 @@ class AiProviderRepository {
         endpointUrl: String,
         modelName: String,
         systemPrompt: String,
-        userPrompt: String
+        userPrompt: String,
+        maxTokens: Int = 8192
     ): AiResponse = withContext(Dispatchers.IO) {
         val entry = ApiKeyEntry(
             id = "local_hf",
@@ -375,14 +538,15 @@ class AiProviderRepository {
             model = modelName,
             customEndpointUrl = endpointUrl
         )
-        callOpenAiCompatible(entry, modelName, enforceMaxWords(systemPrompt, 10000), userPrompt, null)
+        callOpenAiCompatible(entry, modelName, enforceMaxWords(systemPrompt, 10000), userPrompt, null, maxTokens)
     }
 
     suspend fun callTogether(
         entries: List<ApiKeyEntry>,
         systemPrompt: String,
         userPrompt: String,
-        imageBase64: String? = null
+        imageBase64: String? = null,
+        maxTokens: Int = 8192
     ): AiResponse = coroutineScope {
         val active = entries.filter { it.enabled && (it.apiKey.isNotBlank() || it.customEndpointUrl.isNotBlank()) }
         if (active.isEmpty()) {
@@ -391,7 +555,7 @@ class AiProviderRepository {
 
         val deferred = active.map { entry ->
             async {
-                runCatching { callSingle(entry, systemPrompt, userPrompt, imageBase64 = imageBase64) }
+                runCatching { callSingle(entry, systemPrompt, userPrompt, imageBase64 = imageBase64, maxTokens = maxTokens) }
                     .map { "${entry.provider.displayName} · ${entry.model}" to it }
             }
         }
@@ -417,16 +581,16 @@ class AiProviderRepository {
         }
 
         val mergePrompt = buildString {
-            appendLine("Synthesize the strongest architecture, code, logic, physics, and bug fixes from these responses into one clean solution:")
+            appendLine("Synthesize the strongest architecture, code, design, logic, physics, and bug fixes from these responses into one clean complete solution:")
             succeeded.forEachIndexed { index, (label, resp) ->
                 appendLine("=== MODEL ${index + 1}: $label ===")
-                appendLine(resp.text.take(6000))
+                appendLine(resp.text.take(9000))
                 appendLine()
             }
         }
 
         val finalOutput = runCatching {
-            callSingle(active.first(), systemPrompt, mergePrompt).text
+            callSingle(active.first(), systemPrompt, mergePrompt, maxTokens = maxTokens).text
         }.getOrElse {
             succeeded.joinToString("\n\n---\n\n") { (label, resp) -> "### $label\n\n${resp.text}" }
         }
@@ -444,7 +608,8 @@ class AiProviderRepository {
         targetModel: String,
         systemPrompt: String,
         userPrompt: String,
-        imageBase64: String?
+        imageBase64: String?,
+        maxTokens: Int
     ): AiResponse {
         val url = entry.customEndpointUrl.ifBlank { entry.provider.endpointUrl }
         require(url.isNotBlank()) { "Endpoint URL is missing for ${entry.label}" }
@@ -462,11 +627,17 @@ class AiProviderRepository {
             messages.put(JSONObject().put("role", "user").put("content", userPrompt))
         }
 
+        val isReasoning = isReasoningModel(targetModel)
         val payload = JSONObject()
             .put("model", targetModel)
             .put("messages", messages)
             .apply {
-                if (!isReasoningModel(targetModel)) put("temperature", 0.35)
+                if (isReasoning) {
+                    put("max_completion_tokens", maxTokens)
+                } else {
+                    put("max_tokens", maxTokens)
+                    put("temperature", 0.35)
+                }
             }
 
         val rb = Request.Builder()
@@ -483,7 +654,7 @@ class AiProviderRepository {
         client.newCall(rb.build()).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("${entry.provider.displayName} ($targetModel) HTTP ${resp.code}: ${raw.take(240)}")
+                throw IllegalStateException("${entry.provider.displayName} ($targetModel) HTTP ${resp.code}: ${raw.take(260)}")
             }
             val obj = JSONObject(raw)
             val text = obj.optJSONArray("choices")
@@ -493,6 +664,7 @@ class AiProviderRepository {
                 ?.takeIf { it.isNotBlank() }
                 ?: obj.optString("response").takeIf { it.isNotBlank() }
                 ?: obj.optString("output_text")
+            if (text.isBlank()) throw IllegalStateException("${entry.provider.displayName} ($targetModel) returned empty text.")
             return AiResponse(text = text, modelLabel = targetModel)
         }
     }
@@ -502,7 +674,8 @@ class AiProviderRepository {
         targetModel: String,
         systemPrompt: String,
         userPrompt: String,
-        imageBase64: String?
+        imageBase64: String?,
+        maxTokens: Int
     ): AiResponse {
         val url = "${entry.provider.endpointUrl}/models/$targetModel:generateContent?key=${entry.apiKey.trim()}"
         val parts = JSONArray().put(JSONObject().put("text", userPrompt))
@@ -512,7 +685,12 @@ class AiProviderRepository {
 
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-            .put("generationConfig", JSONObject().put("temperature", 0.35))
+            .put(
+                "generationConfig",
+                JSONObject()
+                    .put("temperature", 0.35)
+                    .put("maxOutputTokens", maxTokens.coerceAtMost(16384))
+            )
         if (systemPrompt.isNotBlank()) {
             body.put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
         }
@@ -521,7 +699,7 @@ class AiProviderRepository {
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Gemini ($targetModel) HTTP ${resp.code}: ${raw.take(240)}")
+                throw IllegalStateException("Gemini ($targetModel) HTTP ${resp.code}: ${raw.take(260)}")
             }
             val obj = JSONObject(raw)
             val outParts = obj.optJSONArray("candidates")
@@ -535,6 +713,7 @@ class AiProviderRepository {
                     }
                 }
             }
+            if (text.isBlank()) throw IllegalStateException("Gemini ($targetModel) returned empty text.")
             return AiResponse(text = text, modelLabel = targetModel)
         }
     }
@@ -544,7 +723,8 @@ class AiProviderRepository {
         targetModel: String,
         systemPrompt: String,
         userPrompt: String,
-        imageBase64: String?
+        imageBase64: String?,
+        maxTokens: Int
     ): AiResponse {
         val contentArr = JSONArray()
         if (!imageBase64.isNullOrBlank()) {
@@ -558,7 +738,7 @@ class AiProviderRepository {
 
         val body = JSONObject()
             .put("model", targetModel)
-            .put("max_tokens", 8192)
+            .put("max_tokens", maxTokens.coerceAtMost(8192))
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
         if (systemPrompt.isNotBlank()) body.put("system", systemPrompt)
 
@@ -572,7 +752,7 @@ class AiProviderRepository {
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Claude ($targetModel) HTTP ${resp.code}: ${raw.take(240)}")
+                throw IllegalStateException("Claude ($targetModel) HTTP ${resp.code}: ${raw.take(260)}")
             }
             val obj = JSONObject(raw)
             val blocks = obj.optJSONArray("content")
@@ -583,6 +763,7 @@ class AiProviderRepository {
                     }
                 }
             }
+            if (text.isBlank()) throw IllegalStateException("Claude ($targetModel) returned empty text.")
             return AiResponse(text = text, modelLabel = targetModel)
         }
     }

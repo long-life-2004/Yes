@@ -95,11 +95,12 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
     val buildType by vm.selectedBuildType.collectAsState()
     val targetDevice by vm.selectedDevice.collectAsState()
     val customLogoPrompt by vm.customLogoPrompt.collectAsState()
+    val customSvgIcon by vm.customSvgIcon.collectAsState()
     val activeProject by vm.activeProject.collectAsState()
     val projects by vm.projects.collectAsState()
     val pendingCloud by vm.pendingCloudDecision.collectAsState()
     val isBuilding by vm.isBuilding.collectAsState()
-    val buildLog by vm.buildLog.collectAsState()
+    val currentBuildStatus by vm.currentBuildStatus.collectAsState()
     val lastResearch by vm.lastResearch.collectAsState()
 
     val chatMessages by vm.chatMessages.collectAsState()
@@ -138,6 +139,11 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
     // Universal File Manager picker (ZIP, APK, Code, TXT, JSON, PDF, Any File!)
     val filePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.attachUri(uri)
+    }
+
+    // Custom SVG app icon picker
+    val svgPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.loadCustomSvgFromUri(uri)
     }
 
     // Speech-to-text microphone launcher
@@ -264,15 +270,21 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             targetDevice = targetDevice,
                             autoDetectedStack = vm.getAutoStackPreview(),
                             customLogoPrompt = customLogoPrompt,
+                            customSvgIcon = customSvgIcon,
                             activeProject = activeProject,
                             isBuilding = isBuilding,
-                            buildLog = buildLog,
+                            currentBuildStatus = currentBuildStatus,
                             lastResearch = lastResearch,
                             onSelectBuildType = vm::setBuildType,
                             onSelectDevice = vm::setTargetDevice,
                             onCustomLogoPromptChange = vm::setCustomLogoPrompt,
-                            onExportZip = vm::shareProjectZip,
-                            onExportSvg = vm::shareProjectSvg,
+                            onPickCustomSvg = { svgPickerLauncher.launch(arrayOf("image/svg+xml", "text/xml", "*/*")) },
+                            onPasteCustomSvg = vm::setCustomSvgIcon,
+                            onClearCustomSvg = vm::clearCustomSvgIcon,
+                            onSaveZipToDownloads = vm::saveProjectZipToDownloads,
+                            onSaveHtmlToDownloads = vm::saveStandaloneHtmlToDownloads,
+                            onSaveSvgToDownloads = vm::saveSvgToDownloads,
+                            onShareZip = vm::shareProjectZip,
                             onBuildApkOnGithub = vm::buildProjectApkOnGithub
                         )
 

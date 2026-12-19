@@ -1,12 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Fry Pan Logo">
-  <rect width="512" height="512" rx="96" fill="#FFFFFF"/>
-  <!-- Handle -->
-  <path d="M332 184 L424 102 C436 91 454 94 462 106 C470 118 467 135 455 145 L362 224 Z" fill="#000000"/>
-  <ellipse cx="441" cy="122" rx="13" ry="7" transform="rotate(-40 441 122)" fill="#FFFFFF"/>
-  <!-- Pan Base Shadow -->
-  <ellipse cx="222" cy="296" rx="156" ry="120" transform="rotate(-24 222 296)" fill="#000000"/>
-  <!-- Pan Top Face -->
-  <ellipse cx="216" cy="272" rx="146" ry="108" transform="rotate(-24 216 272)" fill="#FFFFFF" stroke="#000000" stroke-width="16"/>
-  <!-- Bold Lightning Spark -->
-  <path d="M254 206 L178 278 L224 278 L188 338 L272 262 L226 262 Z" fill="#000000"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Fry Pan Dev">
+  <rect width="512" height="512" fill="#FFFFFF"/>
+  <!-- Straight upright frying pan circle -->
+  <circle cx="256" cy="172" r="96" fill="none" stroke="#000000" stroke-width="14"/>
+  <circle cx="256" cy="172" r="76" fill="none" stroke="#000000" stroke-width="7"/>
+  <!-- Developer </> symbol centered inside pan -->
+  <polyline points="222,148 194,172 222,196" fill="none" stroke="#000000" stroke-width="12" stroke-linecap="square" stroke-linejoin="miter"/>
+  <line x1="266" y1="138" x2="246" y2="206" stroke="#000000" stroke-width="11" stroke-linecap="square"/>
+  <polyline points="290,148 318,172 290,196" fill="none" stroke="#000000" stroke-width="12" stroke-linecap="square" stroke-linejoin="miter"/>
+  <!-- Handle neck & straight upright handle -->
+  <rect x="242" y="266" width="28" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="8"/>
+  <rect x="234" y="286" width="44" height="118" rx="22" fill="#FFFFFF" stroke="#000000" stroke-width="12"/>
+  <!-- App Name split cleanly around straight handle -->
+  <text x="208" y="362" text-anchor="end" font-family="sans-serif" font-weight="800" font-size="60" letter-spacing="4" fill="#000000">FRY</text>
+  <text x="304" y="362" text-anchor="start" font-family="sans-serif" font-weight="800" font-size="60" letter-spacing="4" fill="#000000">PAN</text>
+  <!-- Developer signature -->
+  <line x1="208" y1="428" x2="304" y2="428" stroke="#000000" stroke-width="2.5"/>
+  <text x="256" y="456" text-anchor="middle" font-family="monospace" font-weight="700" font-size="22" letter-spacing="8" fill="#000000">DEV</text>
 </svg>

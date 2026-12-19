@@ -88,6 +88,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _customLogoPrompt = MutableStateFlow("")
     val customLogoPrompt: StateFlow<String> = _customLogoPrompt.asStateFlow()
 
+    private val _customSvgIcon = MutableStateFlow<String?>(null)
+    val customSvgIcon: StateFlow<String?> = _customSvgIcon.asStateFlow()
+
+    // Single live 1-line status shown cleanly during autonomous building
+    private val _currentBuildStatus = MutableStateFlow("")
+    val currentBuildStatus: StateFlow<String> = _currentBuildStatus.asStateFlow()
+
     // Composer shared toggles + universal file attachment
     private val _researchEnabled = MutableStateFlow(false)
     val researchEnabled: StateFlow<Boolean> = _researchEnabled.asStateFlow()
@@ -106,9 +113,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isBuilding = MutableStateFlow(false)
     val isBuilding: StateFlow<Boolean> = _isBuilding.asStateFlow()
-
-    private val _buildLog = MutableStateFlow<List<String>>(emptyList())
-    val buildLog: StateFlow<List<String>> = _buildLog.asStateFlow()
 
     private val _lastResearch = MutableStateFlow<List<ResearchResult>>(emptyList())
     val lastResearch: StateFlow<List<ResearchResult>> = _lastResearch.asStateFlow()
@@ -170,6 +174,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setBuildType(type: BuildType) { _selectedBuildType.value = type }
     fun setTargetDevice(device: TargetDevice) { _selectedDevice.value = device }
     fun setCustomLogoPrompt(text: String) { _customLogoPrompt.value = text }
+    fun setCustomSvgIcon(rawSvg: String) {
+        val valid = builderEngine.extractSvg(rawSvg)
+        if (valid != null) {
+            _customSvgIcon.value = valid
+            _activeProject.value?.let { cur ->
+                val updated = cur.copy(
+                    svgIcon = valid,
+                    files = builderEngine.mergeFiles(cur.files, listOf(ProjectFile("assets/app_icon.svg", "svg", valid)))
+                )
+                db.saveProject(updated)
+                _projects.value = db.getProjects()
+                _activeProject.value = updated
+            }
+            _statusToast.value = "Custom SVG icon applied!"
+        } else {
+            _statusToast.value = "Invalid SVG — must contain <svg ...>...</svg>"
+        }
+    }
+    fun clearCustomSvgIcon() { _customSvgIcon.value = null }
+    fun loadCustomSvgFromUri(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { fileAnalyzer.readUri(uri) }
+                .onSuccess { file ->
+                    if (file.textContent.contains("<svg", ignoreCase = true)) {
+                        setCustomSvgIcon(file.textContent)
+                    } else {
+                        _statusToast.value = "Selected file is not a valid SVG icon."
+                    }
+                }
+                .onFailure { _statusToast.value = "Could not load SVG: ${it.message}" }
+        }
+    }
     fun toggleResearch() { _researchEnabled.value = !_researchEnabled.value }
     fun clearAttachment() { _attachedFile.value = null }
     fun clearToast() { _statusToast.value = null }
@@ -411,139 +447,259 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissCloudDecision() { _pendingCloudDecision.value = null }
 
     /**
-     * Autonomous multi-step AI App Builder pipeline:
-     * 1. Auto-selects the ideal languages/stack for the project & device
-     * 2. Optionally runs live Internet Research across major sites
-     * 3. Reads any uploaded Gallery image, ZIP project, APK archive, or code file
-     * 4. Asks AI to narrate & generate real project files (<<<FILE: path>>> ... <<<END_FILE>>>)
-     * 5. Runs static verification checks (JSON, XML, SVG 1:1, brace balance)
-     * 6. Automatically self-repairs detected bugs if an AI model is connected!
+     * Real multi-step autonomous AI App & Game Builder pipeline:
+     * 1. Checks that a live AI model is connected (no fake 1-second boilerplate!)
+     * 2. Optionally gathers live Internet Research sources
+     * 3. Writes real PLAN.md & README.md (strictly decides if API/Backend is even needed!)
+     * 4. Uses custom uploaded/pasted SVG icon OR generates a vibrant unrestricted 1:1 SVG logo
+     * 5. Builds a real, complete, interactive live app/game preview (index.html, ANY colors/UI!)
+     * 6. Generates native/cross-platform source files (+ backend/API ONLY if prompt requires it)
+     * 7. Runs static checks & performs a real AI self-fix pass on any errors
+     * 8. Packages project locally for instant Preview & direct Downloads/FryPan save (no GitHub needed!)
      */
     private fun executeBuild(req: PendingBuildRequest, storageMode: String, cloudProvider: String?) {
+        val sel = _selectedModel.value
+        val hasActiveKey = _apiKeys.value.any { it.enabled && (it.apiKey.isNotBlank() || it.customEndpointUrl.isNotBlank()) }
+        if (sel.mode == "smart_local" && !hasActiveKey) {
+            _statusToast.value = "Connect an AI API key in Settings first to build real apps & games."
+            _currentBuildStatus.value = "Connect an AI API key in Settings to start building."
+            return
+        }
+        // Auto-upgrade from smart_local to first enabled API key if one exists
+        if (sel.mode == "smart_local" && hasActiveKey) {
+            val first = _apiKeys.value.first { it.enabled && (it.apiKey.isNotBlank() || it.customEndpointUrl.isNotBlank()) }
+            selectModel(SelectedModelRef(mode = "api", entryId = first.id, modelName = first.model, label = first.model))
+        }
+
         _isBuilding.value = true
         val stack = builderEngine.autoSelectStack(req.prompt, req.buildType, req.targetDevice)
-        _buildLog.value = listOf(
-            "Step 1/6: Analyzing request & auto-selecting stack -> $stack",
-            "Step 2/6: Storage policy -> ${if (storageMode == "cloud") "Cloud ($cloudProvider)" else "Local On-Device SQLite"}"
-        )
+        val includeBackend = builderEngine.needsBackendAndApi(req.prompt) || storageMode == "cloud"
+        _currentBuildStatus.value = "Starting real AI build..."
 
         viewModelScope.launch {
             try {
+                // Research if toggled on
                 var researchContext = ""
                 if (req.useResearch) {
-                    appendLog("Researching Wikipedia, GitHub, Reddit, Stack Overflow, OpenAlex, IMDb, NVD & OWASP...")
+                    _currentBuildStatus.value = "Researching web docs & references..."
                     val results = researchRepo.searchAll(req.prompt)
                     _lastResearch.value = results
                     researchContext = researchRepo.formatForPrompt(results)
-                    appendLog("Collected ${results.size} live research sources.")
                 }
 
-                if (req.attachment != null) {
-                    appendLog("Read attached file: ${req.attachment.name} (${req.attachment.summary})")
+                val uploadContext = if (req.attachment != null && req.attachment.textContent.isNotBlank()) {
+                    "\n[UPLOADED FILE: ${req.attachment.name} — ${req.attachment.summary}]\n${req.attachment.textContent.take(24_000)}\n"
+                } else ""
+
+                // STEP 1: Planning (PLAN.md & README.md)
+                _currentBuildStatus.value = "Planning architecture & writing PLAN.md..."
+                val planPrompt = buildString {
+                    appendLine("You are Fry Pan, an expert autonomous AI App & Game Architect.")
+                    appendLine("Design a REAL, complete plan for this ${req.buildType.label} (${req.targetDevice.label}).")
+                    appendLine("IMPORTANT RULES:")
+                    appendLine("- Output a clean markdown plan starting with `# <Short App Name>` on the very first line.")
+                    appendLine("- Most apps do NOT need an API or backend server. Only plan API/backend if the user's request genuinely needs it! Needs Backend/API detected: ${if (includeBackend) "YES" else "NO (keep it pure client-side / local storage!)"}.")
+                    appendLine("- The built app has ZERO UI/color/design restrictions — choose the best modern color palette, typography, dark/light/neon/vibrant theme, gradients, and animations matching the app idea!")
+                    appendLine("- Cover: Concept, Exact Color Palette & Visual Style, Screens/Game Mechanics, State/Data Structure, Exact File List, and Test Checklist.")
+                    appendLine()
+                    appendLine("Auto-Selected Stack: $stack")
+                    appendLine("Storage: ${if (storageMode == "cloud") "Cloud ($cloudProvider)" else "Local on-device"}")
+                    appendLine("User Request: ${req.prompt}")
+                    append(uploadContext)
+                    if (researchContext.isNotBlank()) appendLine("\n[RESEARCH]\n$researchContext")
                 }
 
-                val agentPrompt = buildString {
-                    appendLine("You are Fry Pan, an autonomous full-stack AI App & Game Builder.")
-                    appendLine("First, briefly explain in plain text what you are building, which architecture & logic/physics you chose, and every file you are creating or upgrading.")
-                    appendLine("Then output REAL complete source files using this exact format for EACH file:")
+                val planResp = callSelectedAi(planPrompt, req.attachment?.imageBase64, maxTokens = 4096)
+                val planMd = planResp.text.trim()
+                val appName = req.projectName.trim()
+                    .ifBlank { builderEngine.extractTitleFromPlan(planMd) ?: "" }
+                    .ifBlank { builderEngine.deriveName(req.prompt, req.buildType, req.attachment) }
+
+                val readmeMd = buildString {
+                    appendLine("# $appName")
+                    appendLine()
+                    appendLine("Generated by **Fry Pan Dev** (`${planResp.modelLabel}`).")
+                    appendLine()
+                    appendLine("- **Type:** ${req.buildType.label}")
+                    appendLine("- **Target:** ${req.targetDevice.label}")
+                    appendLine("- **Stack:** $stack")
+                    appendLine("- **Storage:** ${if (storageMode == "cloud") "Cloud ($cloudProvider)" else "Local on-device"}")
+                    appendLine("- **Backend/API:** ${if (includeBackend) "Included (required by prompt)" else "None needed (clean standalone app)"}")
+                    appendLine()
+                    appendLine("## How to Run")
+                    appendLine("- Open `index.html` directly in any browser (or Fry Pan Live Preview) to run immediately.")
+                    appendLine("- Source files are included cleanly for ${req.targetDevice.label}.")
+                    appendLine()
+                    appendLine("## User Request")
+                    appendLine(req.prompt)
+                }
+
+                // STEP 2: Custom or AI-Generated Vibrant 1:1 SVG App Logo
+                val existingCustomSvg = _customSvgIcon.value
+                val finalSvg: String
+                if (existingCustomSvg != null) {
+                    _currentBuildStatus.value = "Applying your custom SVG logo..."
+                    finalSvg = existingCustomSvg
+                } else {
+                    _currentBuildStatus.value = "Designing custom SVG logo for $appName..."
+                    val svgPrompt = buildString {
+                        appendLine("Design a gorgeous, crisp, modern 1:1 app icon logo in pure SVG format for:")
+                        appendLine("App Name: $appName")
+                        appendLine("Type: ${req.buildType.label}")
+                        appendLine("Description: ${req.prompt}")
+                        if (req.customLogoPrompt.isNotBlank()) appendLine("User Icon Instructions: ${req.customLogoPrompt}")
+                        appendLine("RULES:")
+                        appendLine("- Return ONLY raw <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"512\" height=\"512\">...</svg>.")
+                        appendLine("- NO monochrome restriction — use rich, tasteful colors, gradients, clean geometric shapes & shadows that fit this exact app/game brand!")
+                        appendLine("- No external images or fonts; pure vector SVG paths/shapes.")
+                    }
+                    finalSvg = runCatching {
+                        builderEngine.extractSvg(callSelectedAi(svgPrompt, null, maxTokens = 2048).text)
+                    }.getOrNull() ?: builderEngine.generateFallbackSvgIcon(appName, req.prompt, req.buildType)
+                }
+
+                // STEP 3: Build REAL Complete Interactive Live App/Game (`index.html`)
+                _currentBuildStatus.value = "Building live interactive $appName..."
+                val liveAppPrompt = buildString {
+                    appendLine("Build the COMPLETE, REAL, FULLY FUNCTIONAL interactive ${req.buildType.label} as a single standalone `index.html` file (inline CSS + inline JavaScript, zero external broken CDN dependencies!).")
+                    appendLine("CRITICAL RULES:")
+                    appendLine("- App Name: $appName")
+                    appendLine("- NO UI/COLOR RESTRICTIONS: Use any stunning colors, gradients, dark/light/neon themes, glassmorphism, animations, custom icons, charts, or canvas graphics that best fit this exact app!")
+                    appendLine("- Mobile-first responsive layout (looks crisp on Android phones 360px–430px wide and desktop!).")
+                    appendLine("- Build ALL real features, interactive state, buttons, screens/tabs, localStorage persistence (or real canvas game loop, controls, touch support, collision physics, score, sound effects via Web Audio API, levels, game over & restart!).")
+                    appendLine("- NEVER write placeholders, TODO comments, or fake dummy templates — make every button & screen actually WORK!")
+                    if (!includeBackend) {
+                        appendLine("- Do NOT add fake API calls or fake backend servers — run 100% smoothly locally!")
+                    }
+                    appendLine("- Return the COMPLETE file starting with `<!DOCTYPE html>` and ending with `</html>`.")
+                    appendLine()
+                    appendLine("User Request: ${req.prompt}")
+                    appendLine()
+                    appendLine("[APPROVED PLAN]")
+                    appendLine(planMd.take(6000))
+                    append(uploadContext)
+                }
+
+                val htmlResp = callSelectedAi(liveAppPrompt, req.attachment?.imageBase64, maxTokens = 16384)
+                val liveHtml = builderEngine.extractHtmlDocument(htmlResp.text)
+                    ?: throw IllegalStateException("AI did not return a complete HTML app/game. Please try again or pick a stronger model.")
+
+                val generatedFiles = mutableListOf(
+                    ProjectFile("PLAN.md", "markdown", planMd),
+                    ProjectFile("README.md", "markdown", readmeMd),
+                    ProjectFile("assets/app_icon.svg", "svg", finalSvg),
+                    ProjectFile("index.html", "html", liveHtml)
+                )
+
+                // STEP 4: Generate real native/cross-platform source files (+ backend/API STRICTLY only if needed!)
+                _currentBuildStatus.value = if (includeBackend) {
+                    "Generating source code & required backend..."
+                } else {
+                    "Generating ${req.targetDevice.label} source files..."
+                }
+                val sourcePrompt = buildString {
+                    appendLine("Now generate the real project source files for `$appName` (${req.targetDevice.label}, stack: $stack).")
+                    appendLine("Output EACH file strictly using this format:")
                     appendLine("<<<FILE: relative/path/file.ext>>>")
-                    appendLine("...full runnable file contents...")
+                    appendLine("...complete real code...")
                     appendLine("<<<END_FILE>>>")
                     appendLine()
-                    appendLine("Target Type: ${req.buildType.label}")
-                    appendLine("Target Device: ${req.targetDevice.label}")
-                    appendLine("Auto-Selected Stack: $stack (use any additional languages/frameworks needed!)")
-                    appendLine("Storage Mode: ${if (storageMode == "cloud") "Cloud ($cloudProvider)" else "Local SQLite on-device"}")
-                    appendLine("User Requirement: ${req.prompt}")
-                    if (req.customLogoPrompt.isNotBlank()) appendLine("Logo instructions (1:1 SVG): ${req.customLogoPrompt}")
-                    if (req.attachment != null && req.attachment.textContent.isNotBlank()) {
-                        appendLine()
-                        appendLine("[UPLOADED FILE / ARCHIVE TO ANALYZE, FIX, OR UPGRADE]")
-                        appendLine(req.attachment.textContent.take(28_000))
+                    appendLine("Include:")
+                    if (req.targetDevice == TargetDevice.ANDROID || req.targetDevice == TargetDevice.BOTH) {
+                        appendLine("- Complete Android Kotlin/Compose or WebView-host wrapper + AndroidManifest.xml")
                     }
-                    if (researchContext.isNotBlank()) {
-                        appendLine()
-                        appendLine("[LIVE INTERNET RESEARCH]")
-                        appendLine(researchContext)
+                    if (req.targetDevice == TargetDevice.IOS || req.targetDevice == TargetDevice.BOTH) {
+                        appendLine("- Complete iOS SwiftUI view(s) implementing the real UI/logic")
                     }
+                    if (includeBackend) {
+                        appendLine("- ONLY because the user's request genuinely needs a backend/API: real backend server, API routes, and DB schema matching the plan!")
+                    } else {
+                        appendLine("- CRITICAL: Do NOT generate any backend/, api/, endpoints.json, or server.js files! This app does NOT need an API or backend.")
+                    }
+                    appendLine("- No placeholder comments or fake stubs.")
+                    appendLine()
+                    appendLine("User Request: ${req.prompt}")
+                    appendLine("[PLAN SUMMARY]\n${planMd.take(4000)}")
                 }
 
-                var aiFiles = emptyList<ProjectFile>()
-                var aiNotes = ""
-                var narration = ""
-                val sel = _selectedModel.value
-
-                if (sel.mode != "smart_local") {
-                    appendLog("Step 3/6: Calling ${sel.label} to generate architecture & real files...")
-                    runCatching {
-                        callSelectedAi(agentPrompt, req.attachment?.imageBase64)
-                    }.onSuccess { resp ->
-                        aiNotes = resp.text
-                        aiFiles = builderEngine.parseAiFiles(resp.text)
-                        narration = builderEngine.extractNarration(resp.text)
-                        appendLog("Step 4/6: AI emitted ${aiFiles.size} file(s) via ${resp.modelLabel}.")
-                    }.onFailure { err ->
-                        appendLog("AI call issue: ${err.message} — completing build with Fry Pan Core engine.")
-                        narration = "Built with Fry Pan Core ($stack). Connect or check your AI API key in Settings for expanded code generation."
+                runCatching { callSelectedAi(sourcePrompt, null, maxTokens = 8192) }
+                    .onSuccess { srcResp ->
+                        val parsed = builderEngine.parseAiFiles(srcResp.text)
+                            .filter { pf ->
+                                if (!includeBackend) {
+                                    val lp = pf.path.lowercase()
+                                    !(lp.startsWith("backend/") || lp.startsWith("api/") || lp.contains("endpoints.json") || lp.contains("server.js"))
+                                } else true
+                            }
+                        if (parsed.isNotEmpty()) {
+                            generatedFiles.addAll(parsed)
+                        }
                     }
+
+                // Merge any uploaded ZIP/APK extracted source files if upgrading an existing project
+                var finalFiles = if (req.attachment != null && req.attachment.extractedFiles.isNotEmpty()) {
+                    builderEngine.mergeFiles(req.attachment.extractedFiles, generatedFiles)
                 } else {
-                    appendLog("Step 3/6: Generating complete multi-folder scaffold using Fry Pan Core...")
-                    narration = "Built ${req.buildType.label} for ${req.targetDevice.label} using auto-selected stack ($stack) with frontend, API, backend, database, 1:1 SVG app icon, and GitHub Actions APK workflow."
+                    generatedFiles
                 }
 
-                var project = builderEngine.buildProject(
-                    requestedName = req.projectName,
+                // STEP 5: Real Static Validation + Autonomous Self-Fix Pass
+                _currentBuildStatus.value = "Inspecting code & checking for errors..."
+                val issues = builderEngine.validateProjectFiles(finalFiles)
+                if (issues.isNotEmpty()) {
+                    _currentBuildStatus.value = "Fixing ${issues.size} detected issue(s)..."
+                    val fixPrompt = buildString {
+                        appendLine("Fix ALL of the following issues and return ONLY the corrected complete files using <<<FILE: path>>> ... <<<END_FILE>>>:")
+                        issues.forEach { appendLine("- ${it.filePath}: ${it.message}") }
+                        appendLine()
+                        issues.map { it.filePath }.distinct().take(4).forEach { p ->
+                            val f = finalFiles.firstOrNull { it.path == p }
+                            if (f != null) {
+                                appendLine("=== BROKEN FILE: ${f.path} ===")
+                                appendLine(f.content.take(12_000))
+                            }
+                        }
+                    }
+                    runCatching { callSelectedAi(fixPrompt, null, maxTokens = 16384) }
+                        .onSuccess { fixResp ->
+                            val fixed = builderEngine.parseAiFiles(fixResp.text)
+                            if (fixed.isNotEmpty()) {
+                                finalFiles = builderEngine.mergeFiles(finalFiles, fixed)
+                            }
+                        }
+                }
+
+                // STEP 6: Assemble & Save Real Built Project
+                _currentBuildStatus.value = "Packaging $appName..."
+                val narration = buildString {
+                    append("Built $appName (${req.buildType.label} for ${req.targetDevice.label}) with ${htmlResp.modelLabel}. ")
+                    append(if (includeBackend) "Backend/API included based on your prompt. " else "Clean local app — no unnecessary API or backend added. ")
+                    append("${finalFiles.size} real file(s) ready to preview live & download directly to your phone.")
+                }
+
+                val project = builderEngine.assembleRealProject(
+                    name = appName,
                     prompt = req.prompt,
                     buildType = req.buildType,
                     targetDevice = req.targetDevice,
-                    detectedStack = stack,
+                    stack = stack,
                     storageMode = storageMode,
                     cloudProvider = cloudProvider,
                     cloudReason = req.analysis.reasons.joinToString(" | ").ifBlank { null },
-                    customLogoPrompt = req.customLogoPrompt,
-                    attachment = req.attachment,
-                    aiGeneratedFiles = aiFiles,
-                    aiImplementationNotes = aiNotes,
+                    svgIcon = finalSvg,
+                    files = finalFiles,
                     narration = narration
                 )
-
-                // Step 5: Self-check & autonomous auto-fix loop!
-                appendLog("Step 5/6: Running static checks (JSON, XML, SVG 1:1, brace balance)...")
-                val issues = builderEngine.validateProjectFiles(project.files)
-                if (issues.isNotEmpty()) {
-                    appendLog("Detected ${issues.size} issue(s): ${issues.joinToString { "${it.filePath}: ${it.message}" }}")
-                    if (sel.mode != "smart_local") {
-                        appendLog("Running autonomous self-fix pass...")
-                        val fixPrompt = buildString {
-                            appendLine("Fix ONLY the following errors in the project files and return corrected files using <<<FILE: path>>> ... <<<END_FILE>>>:")
-                            issues.forEach { appendLine("- ${it.filePath}: ${it.message}") }
-                            appendLine()
-                            issues.map { it.filePath }.distinct().forEach { p ->
-                                val f = project.files.firstOrNull { it.path == p }
-                                if (f != null) {
-                                    appendLine("=== BROKEN FILE: ${f.path} ===")
-                                    appendLine(f.content.take(4000))
-                                }
-                            }
-                        }
-                        runCatching { callSelectedAi(fixPrompt, null) }.onSuccess { fixResp ->
-                            val fixedFiles = builderEngine.parseAiFiles(fixResp.text)
-                            if (fixedFiles.isNotEmpty()) {
-                                project = project.copy(files = builderEngine.mergeFiles(project.files, fixedFiles))
-                                val remaining = builderEngine.validateProjectFiles(project.files)
-                                appendLog("Self-fix applied to ${fixedFiles.size} file(s). Remaining issues: ${remaining.size}.")
-                            }
-                        }
-                    }
-                } else {
-                    appendLog("All ${project.files.size} files passed static verification!")
-                }
 
                 db.saveProject(project)
                 _projects.value = db.getProjects()
                 _activeProject.value = project
-                appendLog("Step 6/6: Finished ${project.name}! Ready for Preview, ZIP source download, 1:1 SVG & .APK build.")
-                _statusToast.value = "Built ${project.name} (${project.files.size} files)"
+                _currentBuildStatus.value = "✓ Built $appName — Live Preview & Downloads ready!"
+                _statusToast.value = "Built $appName (${project.files.size} files)"
+            } catch (e: Exception) {
+                val msg = "Build failed: ${e.message ?: "Unknown AI error"}"
+                _currentBuildStatus.value = msg
+                _statusToast.value = msg
             } finally {
                 _isBuilding.value = false
             }
@@ -570,6 +726,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveProjectZipToDownloads(project: GeneratedProject) {
+        viewModelScope.launch {
+            runCatching { builderEngine.saveProjectZipToDownloads(project) }
+                .onSuccess { path -> _statusToast.value = "Saved ZIP to $path" }
+                .onFailure { _statusToast.value = "Download error: ${it.message}" }
+        }
+    }
+
+    fun saveStandaloneHtmlToDownloads(project: GeneratedProject) {
+        viewModelScope.launch {
+            runCatching { builderEngine.saveStandaloneHtmlToDownloads(project) }
+                .onSuccess { path -> _statusToast.value = "Saved live app HTML to $path" }
+                .onFailure { _statusToast.value = "HTML save error: ${it.message}" }
+        }
+    }
+
+    fun saveSvgToDownloads(project: GeneratedProject) {
+        viewModelScope.launch {
+            runCatching { builderEngine.saveSvgToDownloads(project) }
+                .onSuccess { path -> _statusToast.value = "Saved SVG icon to $path" }
+                .onFailure { _statusToast.value = "SVG save error: ${it.message}" }
+        }
+    }
+
     fun shareProjectSvg(project: GeneratedProject) {
         viewModelScope.launch {
             runCatching {
@@ -589,7 +769,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _isBuilding.value = true
-            appendLog("Pushing ${project.name} to GitHub ($repo) to compile APK...")
+            _currentBuildStatus.value = "Pushing ${project.name} to GitHub ($repo)..."
             runCatching {
                 builderEngine.pushProjectToGithubAndBuildApk(token, repo, project)
             }.onSuccess { (repoUrl, releaseUrl) ->
@@ -597,10 +777,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 db.saveProject(updated)
                 _projects.value = db.getProjects()
                 _activeProject.value = updated
-                appendLog("APK workflow pushed! Direct release URL: $releaseUrl")
+                _currentBuildStatus.value = "✓ APK build started on GitHub!"
                 _statusToast.value = "APK build started on GitHub!"
             }.onFailure {
-                appendLog("GitHub APK error: ${it.message}")
+                _currentBuildStatus.value = "GitHub APK error: ${it.message}"
                 _statusToast.value = "GitHub error: ${it.message}"
             }
             _isBuilding.value = false
@@ -780,15 +960,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _statusToast.value = "Removed ${model.filename}"
     }
 
-    private suspend fun callSelectedAi(prompt: String, imageBase64: String?) = when (_selectedModel.value.mode) {
-        "together" -> aiRepo.callTogether(_apiKeys.value, _systemPrompt.value, prompt, imageBase64)
-        "local_hf" -> aiRepo.callLocalServer(_localInferenceUrl.value, _selectedModel.value.entryId, _systemPrompt.value, prompt)
+    private suspend fun callSelectedAi(
+        prompt: String,
+        imageBase64: String?,
+        maxTokens: Int = 8192
+    ) = when (_selectedModel.value.mode) {
+        "together" -> aiRepo.callTogether(_apiKeys.value, _systemPrompt.value, prompt, imageBase64, maxTokens = maxTokens)
+        "local_hf" -> aiRepo.callLocalServer(_localInferenceUrl.value, _selectedModel.value.entryId, _systemPrompt.value, prompt, maxTokens = maxTokens)
         else -> {
             val entry = _apiKeys.value.firstOrNull { it.id == _selectedModel.value.entryId && it.enabled }
                 ?: _apiKeys.value.firstOrNull { it.enabled }
                 ?: throw IllegalStateException("No active API key configured. Open Settings to paste your key.")
             val override = _selectedModel.value.modelName.takeIf { it.isNotBlank() }
-            aiRepo.callSingle(entry, _systemPrompt.value, prompt, overrideModel = override, imageBase64 = imageBase64)
+            aiRepo.callSingle(entry, _systemPrompt.value, prompt, overrideModel = override, imageBase64 = imageBase64, maxTokens = maxTokens)
         }
     }
 
@@ -801,8 +985,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         appCtx.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
-
-    private fun appendLog(line: String) { _buildLog.value = _buildLog.value + line }
 
     private fun extractCodeBlock(text: String): String {
         val regex = Regex("```[a-zA-Z0-9_-]*\\n([\\s\\S]*?)```")

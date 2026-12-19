@@ -53,6 +53,11 @@ fun HtmlLiveWebView(html: String, modifier: Modifier = Modifier) {
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.databaseEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.allowFileAccess = true
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
                 setBackgroundColor(0xFFFFFFFF.toInt())
                 loadDataWithBaseURL("https://frypan.local/", html, "text/html", "UTF-8", null)
             }
