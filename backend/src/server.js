@@ -1,0 +1,261 @@
+import express from 'express';
+import cors from 'cors';
+import {
+  PROVIDERS,
+  detectProviderFromApiKey,
+  enforceWordLimit,
+  callSingleModel,
+  runTogetherModels
+} from './aiProviders.js';
+import { runInternetResearch } from './research.js';
+import { generateSvgIcon } from './svgGenerator.js';
+import { searchHuggingFaceModels, getHuggingFaceModelDetails } from './huggingface.js';
+import {
+  SUPPORTED_LANGUAGES,
+  analyzeCloudRequirement,
+  buildProjectScaffold,
+  createProjectZipBuffer
+} from './projectBuilder.js';
+import { pushProjectAndTriggerApk } from './githubBuilder.js';
+import { saveProject, listProjects, getProject, deleteProject } from './db.js';
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '15mb' }));
+
+app.get('/api/health', (_, res) => {
+  res.json({
+    ok: true,
+    name: 'Fry Pan Backend API',
+    version: '1.0.0',
+    storage: 'local-sqlite',
+    providers: Object.keys(PROVIDERS)
+  });
+});
+
+app.get('/api/meta', (_, res) => {
+  res.json({
+    providers: Object.values(PROVIDERS),
+    languages: SUPPORTED_LANGUAGES,
+    maxSystemPromptWords: 10000
+  });
+});
+
+app.post('/api/ai/detect-key', (req, res) => {
+  res.json(detectProviderFromApiKey(req.body?.apiKey || ''));
+});
+
+app.post('/api/ai/chat', async (req, res) => {
+  try {
+    const {
+      mode = 'single',
+      provider,
+      apiKey,
+      model,
+      endpointUrl,
+      configs = [],
+      systemPrompt = '',
+      prompt = '',
+      useResearch = false
+    } = req.body || {};
+
+    if (!prompt.trim()) {
+      return res.status(400).json({ error: 'Prompt is required.' });
+    }
+
+    const research = useResearch ? await runInternetResearch(prompt) : null;
+    const enrichedPrompt = research?.summary
+      ? `${prompt}\n\n[Live Internet Research Sources]\n${research.summary}`
+      : prompt;
+    const sysCheck = enforceWordLimit(systemPrompt, 10000);
+
+    if (mode === 'together') {
+      const out = await runTogetherModels({
+        configs,
+        systemPrompt: sysCheck.text,
+        userPrompt: enrichedPrompt
+      });
+      return res.json({ ...out, research, systemPromptWords: sysCheck.wordCount });
+    }
+
+    const out = await callSingleModel({
+      provider,
+      apiKey,
+      model,
+      endpointUrl,
+      systemPrompt: sysCheck.text,
+      userPrompt: enrichedPrompt
+    });
+    res.json({
+      mode: 'single',
+      text: out.text,
+      provider: out.provider,
+      model: out.model,
+      research,
+      systemPromptWords: sysCheck.wordCount
+    });
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'AI call failed' });
+  }
+});
+
+app.get('/api/research', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!q) return res.status(400).json({ error: 'Missing query parameter q' });
+    const data = await runInternetResearch(q);
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'Research failed' });
+  }
+});
+
+app.get('/api/hf/search', async (req, res) => {
+  try {
+    const q = String(req.query.q || '');
+    const limit = Math.min(30, Math.max(1, Number(req.query.limit || 15)));
+    const models = await searchHuggingFaceModels(q, limit);
+    res.json({ query: q, count: models.length, models });
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'Hugging Face search failed' });
+  }
+});
+
+app.get('/api/hf/model/*', async (req, res) => {
+  try {
+    const modelId = req.params[0];
+    const details = await getHuggingFaceModelDetails(modelId);
+    res.json(details);
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'Hugging Face model lookup failed' });
+  }
+});
+
+app.post('/api/svg/generate', (req, res) => {
+  const { appName = 'Fry Pan App', prompt = '', buildType = 'application', customLogoInstructions = '' } = req.body || {};
+  const svg = generateSvgIcon({ appName, prompt, buildType, customLogoInstructions });
+  res.json({ width: 512, height: 512, aspectRatio: '1:1', svg });
+});
+
+app.post('/api/projects/analyze-storage', (req, res) => {
+  const analysis = analyzeCloudRequirement(req.body?.prompt || '');
+  res.json(analysis);
+});
+
+app.post('/api/projects/build', async (req, res) => {
+  try {
+    const {
+      name,
+      prompt = '',
+      buildType = 'application',
+      targetDevice = 'android',
+      language = 'kotlin',
+      storageDecision = null,
+      cloudProvider = null,
+      customLogoInstructions = '',
+      useResearch = false,
+      aiConfig = null
+    } = req.body || {};
+
+    if (!prompt.trim()) {
+      return res.status(400).json({ error: 'Project prompt is required.' });
+    }
+
+    const analysis = analyzeCloudRequirement(prompt);
+    if (analysis.requiresCloud && !storageDecision) {
+      return res.json({
+        status: 'needs_storage_decision',
+        cloudAnalysis: analysis,
+        message: 'Before finishing this project, confirm whether to configure Cloud DB/Hosting or run on Local Storage.'
+      });
+    }
+
+    const research = useResearch ? await runInternetResearch(prompt) : null;
+    let aiExtraCode = '';
+    if (aiConfig?.apiKey && aiConfig?.provider) {
+      try {
+        const result = await callSingleModel({
+          ...aiConfig,
+          systemPrompt: 'You are Fry Pan, a senior full-stack mobile & game architect. Return clean architecture notes and production code.',
+          userPrompt: `Build a ${buildType} for ${targetDevice} in ${language}: ${prompt}${research?.summary ? `\n\nResearch:\n${research.summary}` : ''}`
+        });
+        aiExtraCode = result.text;
+      } catch {
+        aiExtraCode = '';
+      }
+    }
+
+    const project = buildProjectScaffold({
+      name,
+      prompt,
+      buildType,
+      targetDevice,
+      language,
+      storageDecision: storageDecision || 'local',
+      cloudProvider,
+      customLogoInstructions,
+      aiExtraCode
+    });
+
+    const saved = saveProject(project);
+    res.status(201).json({
+      status: 'completed',
+      project: saved,
+      research,
+      downloadZipUrl: `/api/projects/${saved.id}/zip`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Build failed' });
+  }
+});
+
+app.get('/api/projects', (_, res) => {
+  res.json({ projects: listProjects() });
+});
+
+app.get('/api/projects/:id', (req, res) => {
+  const project = getProject(req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  res.json(project);
+});
+
+app.get('/api/projects/:id/zip', async (req, res) => {
+  const project = getProject(req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const buf = await createProjectZipBuffer(project);
+  const safe = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'project';
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${safe}-source.zip"`);
+  res.send(buf);
+});
+
+app.delete('/api/projects/:id', (req, res) => {
+  const ok = deleteProject(req.params.id);
+  res.json({ deleted: ok });
+});
+
+app.post('/api/projects/:id/github-apk', async (req, res) => {
+  try {
+    const project = getProject(req.params.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const result = await pushProjectAndTriggerApk({
+      token: req.body?.token,
+      owner: req.body?.owner,
+      repo: req.body?.repo,
+      branch: req.body?.branch || 'main',
+      project
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(502).json({ error: err.message || 'GitHub APK trigger failed' });
+  }
+});
+
+export { app };
+
+if (process.argv[1] && process.argv[1].endsWith('server.js')) {
+  const port = Number(process.env.PORT || 8787);
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Fry Pan backend API listening on http://0.0.0.0:${port}`);
+  });
+}

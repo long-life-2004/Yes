@@ -1,0 +1,16 @@
+{
+  "name": "fry-pan-backend",
+  "version": "1.0.0",
+  "description": "Fry Pan AI App & Game Builder Full-Stack Backend API",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jszip": "^3.10.1"
+  }
+}

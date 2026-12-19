@@ -1,0 +1,2 @@
+-keep class com.frypan.app.** { *; }
+-keepattributes *Annotation*

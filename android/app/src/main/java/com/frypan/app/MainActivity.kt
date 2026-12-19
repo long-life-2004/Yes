@@ -1,0 +1,350 @@
+package com.frypan.app
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.frypan.app.data.model.AppScreen
+import com.frypan.app.data.model.BuildType
+import com.frypan.app.data.model.DownloadStatus
+import com.frypan.app.ui.components.BottomComposer
+import com.frypan.app.ui.components.CloudDecisionDialog
+import com.frypan.app.ui.components.FryPanDrawerContent
+import com.frypan.app.ui.components.FryPanTopBar
+import com.frypan.app.ui.components.ModelSelectorSheet
+import com.frypan.app.ui.screens.BuilderScreen
+import com.frypan.app.ui.screens.ChatScreen
+import com.frypan.app.ui.screens.DownloadsScreen
+import com.frypan.app.ui.screens.PlaygroundScreen
+import com.frypan.app.ui.screens.ProjectsScreen
+import com.frypan.app.ui.screens.SettingsScreen
+import com.frypan.app.ui.theme.FryPanColors
+import com.frypan.app.ui.theme.FryPanTheme
+import com.frypan.app.ui.viewmodel.MainViewModel
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            FryPanTheme {
+                FryPanRootApp()
+            }
+        }
+    }
+}
+
+@Composable
+private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val screen by vm.screen.collectAsState()
+    val apiKeys by vm.apiKeys.collectAsState()
+    val selectedModel by vm.selectedModel.collectAsState()
+    val systemPrompt by vm.systemPrompt.collectAsState()
+    val backendUrl by vm.backendUrl.collectAsState()
+    val localInferenceUrl by vm.localInferenceUrl.collectAsState()
+    val githubToken by vm.githubToken.collectAsState()
+    val githubRepo by vm.githubRepo.collectAsState()
+
+    val buildType by vm.selectedBuildType.collectAsState()
+    val targetDevice by vm.selectedDevice.collectAsState()
+    val selectedLanguage by vm.selectedLanguage.collectAsState()
+    val customLogoPrompt by vm.customLogoPrompt.collectAsState()
+    val activeProject by vm.activeProject.collectAsState()
+    val projects by vm.projects.collectAsState()
+    val pendingCloud by vm.pendingCloudDecision.collectAsState()
+    val isBuilding by vm.isBuilding.collectAsState()
+    val buildLog by vm.buildLog.collectAsState()
+    val lastResearch by vm.lastResearch.collectAsState()
+
+    val chatMessages by vm.chatMessages.collectAsState()
+    val isChatBusy by vm.isChatBusy.collectAsState()
+
+    val playgroundCode by vm.playgroundCode.collectAsState()
+    val playgroundLang by vm.playgroundLanguage.collectAsState()
+    val isPlaygroundBusy by vm.isPlaygroundBusy.collectAsState()
+
+    val hfResults by vm.hfResults.collectAsState()
+    val hfSearching by vm.hfSearching.collectAsState()
+    val hfError by vm.hfError.collectAsState()
+    val downloads by vm.downloads.collectAsState()
+
+    val researchEnabled by vm.researchEnabled.collectAsState()
+    val attachedImageUri by vm.attachedImageUri.collectAsState()
+    val toast by vm.statusToast.collectAsState()
+
+    var showModelSheet by remember { mutableStateOf(false) }
+    var composerText by remember { mutableStateOf("") }
+
+    // Request notification permission on Android 13+ for live Hugging Face download progress bar
+    val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    // Reference image picker
+    val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.setAttachedImage(uri)
+    }
+
+    // Speech-to-text microphone launcher
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                composerText = if (composerText.isBlank()) spoken else "$composerText $spoken"
+            }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            runCatching {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your prompt to Fry Pan...")
+                }
+                speechLauncher.launch(intent)
+            }
+        }
+    }
+
+    LaunchedEffect(toast) {
+        toast?.let {
+            snackbarHostState.showSnackbar(it)
+            vm.clearToast()
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            FryPanDrawerContent(
+                currentScreen = screen,
+                currentBuildType = buildType,
+                projectCount = projects.size,
+                downloadCount = downloads.values.count { it.status == DownloadStatus.COMPLETED },
+                onSelectAppBuilder = {
+                    vm.openAppBuilder()
+                    scope.launch { drawerState.close() }
+                },
+                onSelectGameBuilder = {
+                    vm.openGameBuilder()
+                    scope.launch { drawerState.close() }
+                },
+                onNavigate = { target ->
+                    vm.navigate(target)
+                    scope.launch { drawerState.close() }
+                }
+            )
+        }
+    ) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(FryPanColors.White)
+                .statusBarsPadding(),
+            containerColor = FryPanColors.White,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                FryPanTopBar(
+                    modelLabel = selectedModel.label,
+                    isTogether = selectedModel.mode == "together",
+                    onMenuClick = { scope.launch { drawerState.open() } },
+                    onModelClick = { showModelSheet = true },
+                    onSettingsClick = { vm.navigate(AppScreen.SETTINGS) }
+                )
+            },
+            bottomBar = {
+                if (screen == AppScreen.BUILDER || screen == AppScreen.PLAYGROUND || screen == AppScreen.CHAT) {
+                    val hint = when (screen) {
+                        AppScreen.BUILDER -> if (buildType == BuildType.GAME) {
+                            "Describe your game, physics & controls..."
+                        } else {
+                            "Describe your app, screens & logic..."
+                        }
+                        AppScreen.PLAYGROUND -> "Tell AI how to edit or generate code..."
+                        else -> "Message Fry Pan AI..."
+                    }
+                    BottomComposer(
+                        text = composerText,
+                        onTextChange = { composerText = it },
+                        placeholder = hint,
+                        researchEnabled = researchEnabled,
+                        attachedImageUri = attachedImageUri,
+                        busy = isBuilding || isChatBusy || isPlaygroundBusy,
+                        onToggleResearch = { vm.toggleResearch() },
+                        onMicClick = {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                runCatching {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your prompt to Fry Pan...")
+                                    }
+                                    speechLauncher.launch(intent)
+                                }
+                            } else {
+                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        onPickImageClick = {
+                            imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onClearImage = { vm.setAttachedImage(null) },
+                        onSend = {
+                            val toSend = composerText
+                            composerText = ""
+                            when (screen) {
+                                AppScreen.BUILDER -> vm.startBuilderPrompt(toSend)
+                                AppScreen.PLAYGROUND -> vm.askPlaygroundAi(toSend)
+                                AppScreen.CHAT -> vm.sendChat(toSend)
+                                else -> Unit
+                            }
+                        }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    when (screen) {
+                        AppScreen.BUILDER -> BuilderScreen(
+                            buildType = buildType,
+                            targetDevice = targetDevice,
+                            selectedLanguage = selectedLanguage,
+                            customLogoPrompt = customLogoPrompt,
+                            activeProject = activeProject,
+                            isBuilding = isBuilding,
+                            buildLog = buildLog,
+                            lastResearch = lastResearch,
+                            onSelectBuildType = vm::setBuildType,
+                            onSelectDevice = vm::setTargetDevice,
+                            onSelectLanguage = vm::setLanguage,
+                            onCustomLogoPromptChange = vm::setCustomLogoPrompt,
+                            onExportZip = vm::shareProjectZip,
+                            onExportSvg = vm::shareProjectSvg,
+                            onBuildApkOnGithub = vm::buildProjectApkOnGithub
+                        )
+
+                        AppScreen.PLAYGROUND -> PlaygroundScreen(
+                            code = playgroundCode,
+                            language = playgroundLang,
+                            isBusy = isPlaygroundBusy,
+                            onCodeChange = vm::updatePlaygroundCode,
+                            onLanguageChange = vm::setPlaygroundLanguage
+                        )
+
+                        AppScreen.CHAT -> ChatScreen(
+                            messages = chatMessages,
+                            isBusy = isChatBusy,
+                            onClearChat = vm::clearChat
+                        )
+
+                        AppScreen.PROJECTS -> ProjectsScreen(
+                            projects = projects,
+                            onOpenProject = vm::openProject,
+                            onExportZip = vm::shareProjectZip,
+                            onDeleteProject = vm::deleteProject
+                        )
+
+                        AppScreen.DOWNLOADS -> DownloadsScreen(
+                            hfResults = hfResults,
+                            hfSearching = hfSearching,
+                            hfError = hfError,
+                            downloads = downloads,
+                            onSearch = vm::searchHuggingFace,
+                            onLoadFiles = vm::loadModelFiles,
+                            onStartDownload = vm::startModelDownload,
+                            onPause = vm::pauseModelDownload,
+                            onResume = vm::resumeModelDownload,
+                            onStop = vm::stopModelDownload,
+                            onDeleteLocal = vm::deleteDownloadedModel
+                        )
+
+                        AppScreen.SETTINGS -> SettingsScreen(
+                            apiKeys = apiKeys,
+                            systemPrompt = systemPrompt,
+                            backendUrl = backendUrl,
+                            localInferenceUrl = localInferenceUrl,
+                            githubToken = githubToken,
+                            githubRepo = githubRepo,
+                            onDetectProvider = vm::detectProviderForKey,
+                            onAddApiKey = vm::addOrUpdateApiKey,
+                            onToggleApiKey = vm::toggleApiKey,
+                            onDeleteApiKey = vm::deleteApiKey,
+                            onSaveSystemPrompt = vm::saveSystemPrompt,
+                            onSaveBackendUrl = vm::saveBackendUrl,
+                            onSaveLocalInferenceUrl = vm::saveLocalInferenceUrl,
+                            onSaveGithubConfig = vm::saveGithubConfig,
+                            onOpenHuggingFaceHub = { vm.navigate(AppScreen.DOWNLOADS) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showModelSheet) {
+        ModelSelectorSheet(
+            selectedModel = selectedModel,
+            apiKeys = apiKeys,
+            localModels = downloads.values.filter { it.status == DownloadStatus.COMPLETED },
+            onSelect = vm::selectModel,
+            onOpenSettings = { vm.navigate(AppScreen.SETTINGS) },
+            onOpenDownloads = { vm.navigate(AppScreen.DOWNLOADS) },
+            onDismiss = { showModelSheet = false }
+        )
+    }
+
+    pendingCloud?.let { req ->
+        CloudDecisionDialog(
+            pending = req,
+            onChoose = vm::resolveCloudDecision,
+            onCancel = vm::dismissCloudDecision
+        )
+    }
+}
