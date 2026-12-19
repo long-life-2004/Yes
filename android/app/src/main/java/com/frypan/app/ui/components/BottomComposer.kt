@@ -156,8 +156,9 @@ fun BottomComposer(
                             if (text.isEmpty()) {
                                 Text(
                                     text = placeholder,
-                                    color = FryPanColors.TextMuted,
-                                    fontSize = 14.sp
+                                    color = androidx.compose.ui.graphics.Color(0xFF4A4A4A),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Normal
                                 )
                             }
                             inner()

@@ -4,9 +4,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,142 +52,128 @@ fun ModelSelectorSheet(
     onOpenDownloads: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val activeKeys = apiKeys.filter { it.enabled && it.model.isNotBlank() }
+    val totalConnected = activeKeys.size + localModels.size
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = FryPanColors.White,
-        contentColor = FryPanColors.Black
+        contentColor = FryPanColors.Black,
+        contentWindowInsets = { WindowInsets.navigationBars }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
         ) {
-            Text("Select AI Model", fontSize = 20.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
+            Text("Connected AI Models", fontSize = 19.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
             Text(
-                "Choose any auto-detected live model, a downloaded Hugging Face model, or Together AI.",
+                if (totalConnected > 0) "Showing only your verified API & downloaded models."
+                else "No live API key or local model connected yet.",
                 fontSize = 12.sp,
                 color = FryPanColors.TextSecondary,
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                modifier = Modifier.padding(top = 3.dp, bottom = 12.dp)
             )
-
-            val enabledCount = apiKeys.count { it.enabled }
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 420.dp)
             ) {
-                item {
-                    ModelOptionCard(
-                        title = "Together AI (All Connected Models)",
-                        subtitle = if (enabledCount > 0) "Runs $enabledCount active provider(s) together & synthesizes" else "Add API keys in Settings to enable multi-model synthesis",
-                        selected = selectedModel.mode == "together",
-                        icon = {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                null,
-                                tint = if (selectedModel.mode == "together") FryPanColors.White else FryPanColors.Black,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        onClick = {
-                            onSelect(SelectedModelRef("together", "together", "", "Together AI"))
-                            onDismiss()
-                        }
-                    )
-                }
-
-                item {
-                    ModelOptionCard(
-                        title = "Fry Pan Core (Built-in Offline)",
-                        subtitle = "Instant scaffolding, 1:1 SVG icon, static checks & local SQLite",
-                        selected = selectedModel.mode == "smart_local",
-                        icon = {
-                            Icon(
-                                Icons.Filled.SmartToy,
-                                null,
-                                tint = if (selectedModel.mode == "smart_local") FryPanColors.White else FryPanColors.Black,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        onClick = {
-                            onSelect(SelectedModelRef("smart_local", "", "", "Fry Pan Core"))
-                            onDismiss()
-                        }
-                    )
-                }
-
-                apiKeys.forEach { entry ->
-                    val modelList = entry.availableModels.ifEmpty {
-                        listOf(entry.model.ifBlank { entry.provider.defaultModel })
-                    }
+                // Show Together AI only when 2+ live API keys are active
+                if (activeKeys.size >= 2) {
                     item {
-                        Text(
-                            "${entry.provider.displayName.uppercase()} (${modelList.size} MODEL${if (modelList.size == 1) "" else "S"})",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FryPanColors.TextMuted,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
-                    }
-                    items(modelList.take(25)) { modelId ->
-                        val isSel = selectedModel.mode == "api" &&
-                            selectedModel.entryId == entry.id &&
-                            (selectedModel.modelName.ifBlank { entry.model }) == modelId
                         ModelOptionCard(
-                            title = modelId,
-                            subtitle = "${entry.label.ifBlank { entry.provider.displayName }} · ${if (entry.enabled) "Live" else "Paused"}",
-                            selected = isSel,
+                            title = "Together AI (${activeKeys.size} Connected)",
+                            subtitle = "Runs all connected models together & synthesizes",
+                            selected = selectedModel.mode == "together",
                             icon = {
                                 Icon(
-                                    Icons.Filled.SmartToy,
+                                    Icons.Filled.AutoAwesome,
                                     null,
-                                    tint = if (isSel) FryPanColors.White else FryPanColors.Black,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (selectedModel.mode == "together") FryPanColors.White else FryPanColors.Black,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             },
                             onClick = {
-                                onSelect(
-                                    SelectedModelRef(
-                                        mode = "api",
-                                        entryId = entry.id,
-                                        modelName = modelId,
-                                        label = "${entry.provider.displayName} · $modelId"
-                                    )
-                                )
+                                onSelect(SelectedModelRef("together", "together", "", "Together AI"))
                                 onDismiss()
                             }
                         )
                     }
                 }
 
-                if (localModels.isNotEmpty()) {
+                // Show ONLY 1 verified working model per connected API key
+                items(activeKeys, key = { it.id }) { entry ->
+                    val isSel = selectedModel.mode == "api" && selectedModel.entryId == entry.id
+                    ModelOptionCard(
+                        title = entry.model,
+                        subtitle = "${entry.provider.displayName} · Connected & Verified",
+                        selected = isSel,
+                        icon = {
+                            Icon(
+                                Icons.Filled.SmartToy,
+                                null,
+                                tint = if (isSel) FryPanColors.White else FryPanColors.Black,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        },
+                        onClick = {
+                            onSelect(
+                                SelectedModelRef(
+                                    mode = "api",
+                                    entryId = entry.id,
+                                    modelName = entry.model,
+                                    label = entry.model
+                                )
+                            )
+                            onDismiss()
+                        }
+                    )
+                }
+
+                // Show downloaded Hugging Face local models
+                items(localModels, key = { it.id }) { lm ->
+                    val isSel = selectedModel.mode == "local_hf" && selectedModel.entryId == lm.filename
+                    ModelOptionCard(
+                        title = lm.filename,
+                        subtitle = "Downloaded · Est. RAM ${lm.estimatedRamGb} GB",
+                        selected = isSel,
+                        icon = {
+                            Icon(
+                                Icons.Filled.Memory,
+                                null,
+                                tint = if (isSel) FryPanColors.White else FryPanColors.Black,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        },
+                        onClick = {
+                            onSelect(SelectedModelRef("local_hf", lm.filename, lm.filename, lm.filename))
+                            onDismiss()
+                        }
+                    )
+                }
+
+                // Fallback offline core only when no live API or downloaded model exists
+                if (totalConnected == 0) {
                     item {
-                        Text(
-                            "DOWNLOADED HUGGING FACE MODELS",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FryPanColors.TextMuted,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
-                    }
-                    items(localModels) { lm ->
-                        val isSel = selectedModel.mode == "local_hf" && selectedModel.entryId == lm.filename
                         ModelOptionCard(
-                            title = lm.filename,
-                            subtitle = "${lm.modelId} · Est. RAM ${lm.estimatedRamGb} GB",
-                            selected = isSel,
+                            title = "Fry Pan Core (Offline)",
+                            subtitle = "Add an API key in Settings or download a local model",
+                            selected = selectedModel.mode == "smart_local",
                             icon = {
                                 Icon(
-                                    Icons.Filled.Memory,
+                                    Icons.Filled.SmartToy,
                                     null,
-                                    tint = if (isSel) FryPanColors.White else FryPanColors.Black,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = if (selectedModel.mode == "smart_local") FryPanColors.White else FryPanColors.Black,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             },
                             onClick = {
-                                onSelect(SelectedModelRef("local_hf", lm.filename, lm.filename, lm.filename))
+                                onSelect(SelectedModelRef("smart_local", "", "", "Fry Pan Core"))
                                 onDismiss()
                             }
                         )
@@ -191,18 +183,17 @@ fun ModelSelectorSheet(
                 item {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = FryPanColors.BorderLight)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 18.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         TextButton(onClick = { onDismiss(); onOpenSettings() }) {
                             Text("+ Connect API Key", color = FryPanColors.Black, fontWeight = FontWeight.Bold)
                         }
                         TextButton(onClick = { onDismiss(); onOpenDownloads() }) {
-                            Text("Hugging Face Hub", color = FryPanColors.Black, fontWeight = FontWeight.Bold)
+                            Text("Download Model", color = FryPanColors.Black, fontWeight = FontWeight.Bold)
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }

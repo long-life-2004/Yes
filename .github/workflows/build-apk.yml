@@ -62,37 +62,37 @@ jobs:
       - name: Prepare named APK artifacts
         run: |
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.1.0.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.1.0-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.2.0.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.2.0-debug.apk
           ls -lh release-assets/
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FryPan-Android-APK-v1.1.0
+          name: FryPan-Android-APK-v1.2.0
           path: release-assets/*.apk
           retention-days: 90
 
       - name: Publish GitHub Release with direct APK download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fry-pan-v1.1.0
-          name: "Fry Pan v1.1.0 — Upgraded AI App & Game Builder"
+          tag_name: fry-pan-v1.2.0
+          name: "Fry Pan v1.2.0 — Auto-Verified Models, New Logo & Black Nav Bar"
           body: |
-            ## Fry Pan v1.1.0 (Android APK)
+            ## Fry Pan v1.2.0 (Android APK)
 
-            ### What's New in v1.1.0
-            - **Fixed button text visibility** across Settings (System Prompt, Backend URL, Local Inference URL, GitHub APK Builder) and all screens (UI design kept identical: pure white background & black ink).
-            - **Microphone moved to the right** (right next to the Send button).
-            - **Zero-typing live API model auto-detection** — select company (Gemini, OpenRouter, ChatGPT, Grok, DeepSeek, Kimi, Claude, Qwen) and paste your API key to fetch and connect all real live models automatically.
-            - **Zero manual language selection** — just pick Application/Game and Android/iOS/Both; Fry Pan auto-selects the ideal stack & supports all programming languages.
-            - **Universal File Upload** — upload from **Gallery** or **File Manager** (`.zip`, `.apk`, code, JSON, XML, TXT, images, any file); AI reads, analyzes, performs defensive static inspection on APKs, and edits/upgrades full ZIP projects!
-            - **Autonomous Agentic Builder** — emits real multi-file code, narrates what it builds in plain text, runs static verification checks, and performs an automatic self-fix pass on errors.
+            ### What's New in v1.2.0
+            - **Brand-new sharp 1:1 Fry Pan logo** (pure black on pure white, properly centered for Android launchers).
+            - **Exact 1-working-model auto-detection ("Connect & Detect From All Models")**: scans all models of the company (Gemini, OpenRouter, ChatGPT, Grok, DeepSeek, Kimi, Claude, Qwen) and actually probes them with your API key to auto-connect to the real working model — no model name typing, no dumping 50 unused models!
+            - **Clean Model Selector**: shows only connected verified API models and downloaded local models (plus Together AI when 2+ live keys are connected).
+            - **Pure black phone navigation bar** with crisp white icons.
+            - **Fixed Model Selector sheet overlap** behind the system navigation bar (proper `navigationBars` window insets & bottom padding).
+            - **Crisp prompt bar placeholder**: `"Message to Fry Pan"`.
 
-            **Direct Download:** Click `FryPan-v1.1.0.apk` below to download and install directly on Android 8.0+ (API 26+).
+            **Direct Download:** Click `FryPan-v1.2.0.apk` below to install on Android 8.0+ (API 26+).
           files: |
-            release-assets/FryPan-v1.1.0.apk
-            release-assets/FryPan-v1.1.0-debug.apk
+            release-assets/FryPan-v1.2.0.apk
+            release-assets/FryPan-v1.2.0-debug.apk
             brand/fry-pan-icon-512.png
             brand/fry-pan-logo.svg
           prerelease: false

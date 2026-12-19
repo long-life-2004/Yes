@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -91,8 +92,9 @@ fun SettingsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(FryPanColors.White),
-        contentPadding = PaddingValues(14.dp),
+            .background(FryPanColors.White)
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -132,9 +134,9 @@ fun SettingsScreen(
             }
         }
 
-        // Simplified 1-Step AI Provider API Key Connector
+        // Simplified 1-Step AI Provider API Key Connector (Probes & connects ONLY the 1 verified working model!)
         item {
-            SectionCard("AI Provider API Keys (Auto-Detect All Models)") {
+            SectionCard("AI Provider API Keys (Auto-Connect Working Model)") {
                 Text(
                     "1. Pick Company (or just paste API key to auto-detect)",
                     fontSize = 11.sp,
@@ -208,7 +210,7 @@ fun SettingsScreen(
                     )
                 } else {
                     Text(
-                        "No model name or URL needed — Fry Pan will fetch all real live ${selectedProvider.displayName} models from your API key automatically.",
+                        "No model name or URL needed — Fry Pan tests ${selectedProvider.displayName} models with your key and auto-connects to the real working model.",
                         fontSize = 11.sp,
                         color = FryPanColors.TextMuted
                     )
@@ -256,7 +258,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (isDetectingModels) "Detecting Real Models..." else "Connect & Auto-Detect All Models",
+                        text = if (isDetectingModels) "Testing Models..." else "Connect & Detect From All Models",
                         color = if (isDetectingModels) FryPanColors.TextMuted else FryPanColors.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
@@ -265,7 +267,7 @@ fun SettingsScreen(
             }
         }
 
-        // Connected API keys list with all discovered live models
+        // Connected API keys list — strictly shows the 1 verified connected model per key!
         if (apiKeys.isNotEmpty()) {
             item {
                 Text(
@@ -282,68 +284,37 @@ fun SettingsScreen(
                     border = BorderStroke(1.2.dp, FryPanColors.Black),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(entry.label, fontSize = 13.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
-                                Text(
-                                    "${entry.provider.displayName} · ${entry.availableModels.size.coerceAtLeast(1)} model(s) · Active: ${entry.model}",
-                                    fontSize = 10.sp,
-                                    color = FryPanColors.TextSecondary,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            if (entry.provider != ProviderType.CUSTOM) {
-                                IconButton(onClick = { onRefreshEntryModels(entry) }) {
-                                    Icon(Icons.Outlined.Refresh, "Refresh live models", tint = FryPanColors.Black)
-                                }
-                            }
-                            Switch(
-                                checked = entry.enabled,
-                                onCheckedChange = { onToggleApiKey(entry.id) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = FryPanColors.White,
-                                    checkedTrackColor = FryPanColors.Black,
-                                    uncheckedThumbColor = FryPanColors.Black,
-                                    uncheckedTrackColor = FryPanColors.White
-                                )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(entry.model, fontSize = 13.sp, fontWeight = FontWeight.Black, color = FryPanColors.Black)
+                            Text(
+                                "${entry.provider.displayName} · Verified & Connected",
+                                fontSize = 10.sp,
+                                color = FryPanColors.TextSecondary,
+                                fontFamily = FontFamily.Monospace
                             )
-                            IconButton(onClick = { onDeleteApiKey(entry.id) }) {
-                                Icon(Icons.Outlined.Delete, "Delete key", tint = FryPanColors.Black)
+                        }
+                        if (entry.provider != ProviderType.CUSTOM) {
+                            IconButton(onClick = { onRefreshEntryModels(entry) }) {
+                                Icon(Icons.Outlined.Refresh, "Re-verify working model", tint = FryPanColors.Black)
                             }
                         }
-
-                        if (entry.availableModels.size > 1) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                entry.availableModels.take(15).forEach { mId ->
-                                    val isDefault = entry.model == mId
-                                    Surface(
-                                        shape = RoundedCornerShape(100.dp),
-                                        color = if (isDefault) FryPanColors.Black else FryPanColors.White,
-                                        border = BorderStroke(1.dp, FryPanColors.Black),
-                                        modifier = Modifier.clickable { onSelectEntryDefaultModel(entry.id, mId) }
-                                    ) {
-                                        Text(
-                                            mId,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isDefault) FryPanColors.White else FryPanColors.Black,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                            }
+                        Switch(
+                            checked = entry.enabled,
+                            onCheckedChange = { onToggleApiKey(entry.id) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = FryPanColors.White,
+                                checkedTrackColor = FryPanColors.Black,
+                                uncheckedThumbColor = FryPanColors.Black,
+                                uncheckedTrackColor = FryPanColors.White
+                            )
+                        )
+                        IconButton(onClick = { onDeleteApiKey(entry.id) }) {
+                            Icon(Icons.Outlined.Delete, "Delete key", tint = FryPanColors.Black)
                         }
                     }
                 }

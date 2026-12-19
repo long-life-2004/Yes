@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.frypan.app.data.model.AppScreen
 import com.frypan.app.data.model.BuildType
@@ -56,8 +57,15 @@ import com.frypan.app.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Pure white status bar with dark icons; pure black navigation bar with white icons
+        window.statusBarColor = android.graphics.Color.WHITE
+        window.navigationBarColor = android.graphics.Color.BLACK
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = true
+        controller.isAppearanceLightNavigationBars = false
         setContent {
             FryPanTheme {
                 FryPanRootApp()
@@ -202,19 +210,10 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
             },
             bottomBar = {
                 if (screen == AppScreen.BUILDER || screen == AppScreen.PLAYGROUND || screen == AppScreen.CHAT) {
-                    val hint = when (screen) {
-                        AppScreen.BUILDER -> if (buildType == BuildType.GAME) {
-                            "Describe your game, physics or attach a ZIP/APK..."
-                        } else {
-                            "Describe your app or attach a ZIP/APK to upgrade..."
-                        }
-                        AppScreen.PLAYGROUND -> "Ask AI to write, analyze, or fix code..."
-                        else -> "Message Fry Pan AI or attach any file..."
-                    }
                     BottomComposer(
                         text = composerText,
                         onTextChange = { composerText = it },
-                        placeholder = hint,
+                        placeholder = "Message to Fry Pan",
                         researchEnabled = researchEnabled,
                         attachedFile = attachedFile,
                         busy = isBuilding || isChatBusy || isPlaygroundBusy,

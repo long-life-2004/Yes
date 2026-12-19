@@ -208,7 +208,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             _isDetectingModels.value = true
-            _modelDetectStatus.value = "Connecting to ${provider.displayName} and detecting all real models..."
+            _modelDetectStatus.value = "Scanning ${provider.displayName} models with your key..."
 
             if (provider == ProviderType.CUSTOM) {
                 val model = customModelName.ifBlank { "custom-model" }
@@ -227,32 +227,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            runCatching { aiRepo.fetchLiveModels(provider, apiKey) }
-                .onSuccess { result ->
-                    val entry = ApiKeyEntry(
-                        id = UUID.randomUUID().toString(),
-                        label = "${provider.displayName} (${result.models.size} models)",
-                        provider = provider,
-                        apiKey = apiKey,
-                        model = result.recommendedModel,
-                        availableModels = result.models,
-                        enabled = true
-                    )
-                    persistAndSelect(entry, result.message)
+            runCatching {
+                aiRepo.connectAndDetectWorkingModel(provider, apiKey) { stepMsg ->
+                    _modelDetectStatus.value = stepMsg
                 }
-                .onFailure { err ->
-                    // Still save key with default model so user can retry refresh if network flickered
-                    val entry = ApiKeyEntry(
-                        id = UUID.randomUUID().toString(),
-                        label = "${provider.displayName} Key",
-                        provider = provider,
-                        apiKey = apiKey,
-                        model = provider.defaultModel,
-                        availableModels = listOf(provider.defaultModel),
-                        enabled = true
-                    )
-                    persistAndSelect(entry, "Saved key, live list note: ${err.message}")
-                }
+            }.onSuccess { result ->
+                val entry = ApiKeyEntry(
+                    id = UUID.randomUUID().toString(),
+                    label = result.workingModel,
+                    provider = provider,
+                    apiKey = apiKey,
+                    model = result.workingModel,
+                    availableModels = listOf(result.workingModel),
+                    enabled = true
+                )
+                persistAndSelect(entry, "✓ Connected: ${provider.displayName} · ${result.workingModel}")
+            }.onFailure { err ->
+                val msg = "✗ Connection failed: ${err.message ?: "No working model found"}"
+                _modelDetectStatus.value = msg
+                _statusToast.value = msg
+            }
             _isDetectingModels.value = false
         }
     }
@@ -260,30 +254,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshEntryModels(entry: ApiKeyEntry) {
         viewModelScope.launch {
             _isDetectingModels.value = true
-            _modelDetectStatus.value = "Refreshing live ${entry.provider.displayName} models..."
-            runCatching { aiRepo.fetchLiveModels(entry.provider, entry.apiKey) }
-                .onSuccess { res ->
-                    val updated = entry.copy(
-                        label = "${entry.provider.displayName} (${res.models.size} models)",
-                        model = if (entry.model in res.models) entry.model else res.recommendedModel,
-                        availableModels = res.models
+            _modelDetectStatus.value = "Re-verifying working model for ${entry.provider.displayName}..."
+            runCatching {
+                aiRepo.connectAndDetectWorkingModel(entry.provider, entry.apiKey) { stepMsg ->
+                    _modelDetectStatus.value = stepMsg
+                }
+            }.onSuccess { res ->
+                val updated = entry.copy(
+                    label = res.workingModel,
+                    model = res.workingModel,
+                    availableModels = listOf(res.workingModel)
+                )
+                val list = _apiKeys.value.map { if (it.id == entry.id) updated else it }
+                _apiKeys.value = list
+                prefs.saveApiKeys(list)
+                selectModel(
+                    SelectedModelRef(
+                        mode = "api",
+                        entryId = updated.id,
+                        modelName = res.workingModel,
+                        label = res.workingModel
                     )
-                    val list = _apiKeys.value.map { if (it.id == entry.id) updated else it }
-                    _apiKeys.value = list
-                    prefs.saveApiKeys(list)
-                    _modelDetectStatus.value = res.message
-                    _statusToast.value = res.message
-                }
-                .onFailure { err ->
-                    _modelDetectStatus.value = "Refresh failed: ${err.message}"
-                    _statusToast.value = "Refresh failed: ${err.message}"
-                }
+                )
+                val msg = "✓ Verified: ${entry.provider.displayName} · ${res.workingModel}"
+                _modelDetectStatus.value = msg
+                _statusToast.value = msg
+            }.onFailure { err ->
+                val msg = "✗ Verify failed: ${err.message}"
+                _modelDetectStatus.value = msg
+                _statusToast.value = msg
+            }
             _isDetectingModels.value = false
         }
     }
 
     fun selectEntryDefaultModel(entryId: String, modelId: String) {
-        val list = _apiKeys.value.map { if (it.id == entryId) it.copy(model = modelId) else it }
+        val list = _apiKeys.value.map { if (it.id == entryId) it.copy(model = modelId, label = modelId) else it }
         _apiKeys.value = list
         prefs.saveApiKeys(list)
         val entry = list.firstOrNull { it.id == entryId }
@@ -293,14 +299,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     mode = "api",
                     entryId = entry.id,
                     modelName = modelId,
-                    label = "${entry.provider.displayName} · $modelId"
+                    label = modelId
                 )
             )
         }
     }
 
     private fun persistAndSelect(entry: ApiKeyEntry, msg: String) {
-        val list = _apiKeys.value + entry
+        // Replace existing entry for same provider + same API key to avoid duplicates
+        val filtered = _apiKeys.value.filterNot { it.provider == entry.provider && it.apiKey == entry.apiKey }
+        val list = filtered + entry
         _apiKeys.value = list
         prefs.saveApiKeys(list)
         selectModel(
@@ -308,7 +316,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 mode = "api",
                 entryId = entry.id,
                 modelName = entry.model,
-                label = "${entry.provider.displayName} · ${entry.model}"
+                label = entry.model
             )
         )
         _modelDetectStatus.value = msg

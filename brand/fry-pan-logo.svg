@@ -1,17 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Fry Pan Logo">
   <rect width="512" height="512" rx="96" fill="#FFFFFF"/>
   <!-- Handle -->
-  <path d="M342 184 L436 122 C448 114 464 118 470 130 C476 142 471 158 458 166 L364 228 Z" fill="#000000"/>
-  <ellipse cx="446" cy="144" rx="14" ry="7" transform="rotate(-33 446 144)" fill="#FFFFFF"/>
-  <!-- Outer Pan Bowl Shadow -->
-  <ellipse cx="222" cy="276" rx="154" ry="126" transform="rotate(-14 222 276)" fill="#000000"/>
-  <!-- Inner White Rim Surface -->
-  <ellipse cx="218" cy="256" rx="134" ry="104" transform="rotate(-14 218 256)" fill="#FFFFFF"/>
-  <!-- Pan Rim Stroke -->
-  <ellipse cx="218" cy="256" rx="134" ry="104" transform="rotate(-14 218 256)" fill="none" stroke="#000000" stroke-width="14"/>
-  <!-- Code Angle Brackets -->
-  <path d="M180 220 L132 256 L180 292 L180 272 L156 256 L180 240 Z" fill="#000000"/>
-  <path d="M256 220 L304 256 L256 292 L256 272 L280 256 L256 240 Z" fill="#000000"/>
-  <!-- Center Lightning Spark -->
-  <path d="M234 196 L192 260 L220 260 L202 316 L248 248 L218 248 Z" fill="#000000"/>
+  <path d="M332 184 L424 102 C436 91 454 94 462 106 C470 118 467 135 455 145 L362 224 Z" fill="#000000"/>
+  <ellipse cx="441" cy="122" rx="13" ry="7" transform="rotate(-40 441 122)" fill="#FFFFFF"/>
+  <!-- Pan Base Shadow -->
+  <ellipse cx="222" cy="296" rx="156" ry="120" transform="rotate(-24 222 296)" fill="#000000"/>
+  <!-- Pan Top Face -->
+  <ellipse cx="216" cy="272" rx="146" ry="108" transform="rotate(-24 216 272)" fill="#FFFFFF" stroke="#000000" stroke-width="16"/>
+  <!-- Bold Lightning Spark -->
+  <path d="M254 206 L178 278 L224 278 L188 338 L272 262 L226 262 Z" fill="#000000"/>
 </svg>
