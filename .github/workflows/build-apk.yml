@@ -62,38 +62,40 @@ jobs:
       - name: Prepare named APK artifacts
         run: |
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.4.0.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.4.0-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/FryPan-v1.5.0.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/FryPan-v1.5.0-debug.apk
           ls -lh release-assets/
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FryPan-Android-APK-v1.4.0
+          name: FryPan-Android-APK-v1.5.0
           path: release-assets/*.apk
           retention-days: 90
 
       - name: Publish GitHub Release with direct APK download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fry-pan-v1.4.0
-          name: "Fry Pan v1.4.0 — HTTP 503 Fix, Live Step-by-Step Build, Live Code Icon & Game Engines"
+          tag_name: fry-pan-v1.5.0
+          name: "Fry Pan v1.5.0 — Simple Icon, Background Builds, Real Gradle APK Projects & Pro Bug Fixes"
           body: |
-            ## Fry Pan v1.4.0 (Android APK)
+            ## Fry Pan v1.5.0 (Android APK)
 
-            ### What's Fixed & Upgraded in v1.4.0
-            - **Fixed HTTP 503 Build Failure (Resilient Auto-Retry & Model Fallback)**: Automatic retry with backoff on HTTP `503`/`429`/`500`/`502`/`504`, timeouts & empty responses, automatic `maxTokens` adjustment on token-limit errors, automatic latest→older model rotation on the same API key, and failover across multiple enabled keys!
-            - **Live Step-by-Step Build Tracker**: Watch all 6 steps execute live (`1. Plan & Architecture`, `2. 1:1 SVG App Logo`, `3. Live App/Game Build`, `4. Platform Source Files`, `5. Auto Check & Error Fix`, `6. Package & Live Preview`) with live spinner/retrying/auto-fixed/done states.
-            - **Live Plan Display (`PLAN.md`)**: Shows the real plan immediately on screen as soon as Step 1 completes while the rest of the project continues building from it!
-            - **Live Code Viewer (`</>` Icon)**: Code stays cleanly hidden until you tap the **`</>`** icon, which opens a live viewer displaying every built file and the file currently being built!
-            - **2-Pass Automatic Error Detection & Self-Fix**: Checks HTML `<script>`/`<style>`/`</html>`, JSON, XML, SVG `viewBox`, and `{}` brace balance, and auto-repairs detected issues in up to 2 AI passes.
-            - **Unified Workflow for Apps & Games + Real Game Languages**: Games use dedicated engines/languages automatically (`C# / Unity 3D`, `C++ / Unreal Engine 5`, `GDScript / Godot 4`, `Lua / LÖVE2D`, `Flutter Flame`, `Kotlin / LibGDX`, `SpriteKit / Swift`, `Three.js / WebGL`) while keeping the same crisp step-by-step live experience.
-            - **Guaranteed 1:1 SVG App Logo**: Every built app/game gets a crisp 1:1 SVG logo (`assets/app_icon.svg`), attached to the app card AND embedded inside `index.html` as its app icon (with custom Upload/Paste SVG override still available).
+            ### What's Fixed & Upgraded in v1.5.0
+            - **Simple, zero-text 1:1 Fry Pan logo**: pure black-on-white flat iconic frying pan with `</>` mark only (no text inside the icon!).
+            - **Fixed Gemini 2.5 / 3 thinking-parts bug**: skips internal `thought: true` response parts so generated `PLAN.md`, `app_icon.svg`, `index.html`, and source code stay 100% pure and clean.
+            - **Cached latest-first model routing**: stops redundant `/models` calls during multi-step builds, preventing unnecessary `429`/`503` rate-limits while keeping latest→older auto-connect & resilient fallback!
+            - **Real Background Build Foreground Service (`ProjectBuildService`)**: multi-minute big app/game builds keep running in the background with a live Notification Bar progress indicator and **Stop** button even if you minimize Fry Pan or lock your phone!
+            - **Unlimited Big-App Storage (`FryPanDatabase` v3)**: saves full project file trees safely on disk (`filesDir/projects/<id>/`) — eliminates Android's 2 MB SQLite `CursorWindow` crash on massive full-stack apps!
+            - **HTML Auto-Continuation**: if a large app hits output token limits before `</html>`, Fry Pan automatically continues coding until 100% finished!
+            - **Real Compilable Gradle Android Project in Every Export**: targeting Android/Both generates a full Gradle project (`settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts`, `AndroidManifest.xml`, `MainActivity.kt` with full-screen WebView + back button, `assets/index.html`, `app_icon.svg`, and GitHub Actions APK workflow) — ready to compile into a real installable `.APK`!
+            - **Color-Matched 1:1 SVG App Logo**: extracts exact `#hex` UI colors from `PLAN.md` so each generated app logo matches its app's theme, colors, and concept!
+            - **Full-Screen Live Preview Test Mode** + **Copy Code button** inside the `</>` Live Code Viewer + **Elapsed Timer (`mm:ss`)** + **Playground non-HTML preview fix** + **OOM-safe file uploads (40 MB guard)**.
 
-            **Direct Download:** Click `FryPan-v1.4.0.apk` below to install on Android 8.0+ (API 26+).
+            **Direct Download:** Click `FryPan-v1.5.0.apk` below to install on Android 8.0+ (API 26+).
           files: |
-            release-assets/FryPan-v1.4.0.apk
-            release-assets/FryPan-v1.4.0-debug.apk
+            release-assets/FryPan-v1.5.0.apk
+            release-assets/FryPan-v1.5.0-debug.apk
             brand/fry-pan-icon-512.png
             brand/fry-pan-logo.svg
           prerelease: false

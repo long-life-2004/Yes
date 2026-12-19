@@ -41,7 +41,20 @@ class FileAnalyzerEngine(private val context: Context) {
         val isZip = mime.contains("zip") || lower.endsWith(".zip") || lower.endsWith(".jar")
         val isApk = lower.endsWith(".apk") || lower.endsWith(".aab") || mime == "application/vnd.android.package-archive"
 
-        val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+        val bytes = cr.openInputStream(uri)?.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            val maxBytes = 40 * 1024 * 1024 // Guard against OOM on huge binary files
+            while (true) {
+                val read = stream.read(buf)
+                if (read <= 0) break
+                if (total + read > maxBytes) break
+                out.write(buf, 0, read)
+                total += read
+            }
+            out.toByteArray()
+        } ?: ByteArray(0)
         if (size <= 0L) size = bytes.size.toLong()
 
         when {

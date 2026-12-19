@@ -15,10 +15,13 @@ import com.frypan.app.data.model.TargetDevice
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class FryPanDatabase(context: Context) :
-    SQLiteOpenHelper(context, "frypan_local.db", null, 2) {
+class FryPanDatabase(private val appContext: Context) :
+    SQLiteOpenHelper(appContext, "frypan_local.db", null, 3) {
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val projectsRoot: java.io.File by lazy {
+        java.io.File(appContext.filesDir, "projects").apply { mkdirs() }
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -80,9 +83,21 @@ class FryPanDatabase(context: Context) :
             runCatching { db.execSQL("ALTER TABLE projects ADD COLUMN narration TEXT NOT NULL DEFAULT ''") }
             runCatching { db.execSQL("ALTER TABLE chat_messages ADD COLUMN attached_file_name TEXT") }
         }
+        // v3 moves large project file payloads safely onto disk (eliminates 2 MB CursorWindow crashes!)
     }
 
+    /**
+     * Saves project metadata in SQLite and stores the FULL file tree safely on disk
+     * under filesDir/projects/<id>/files.json — ZERO 2 MB SQLite size limit!
+     */
     fun saveProject(project: GeneratedProject) {
+        val dir = java.io.File(projectsRoot, project.id).apply { mkdirs() }
+        val encodedFiles = json.encodeToString(project.files)
+        java.io.File(dir, "files.json").writeText(encodedFiles, Charsets.UTF_8)
+
+        // Keep compact JSON inside SQLite only for tiny projects; store marker for huge ones
+        val dbFilesJson = if (encodedFiles.length < 250_000) encodedFiles else "__DISK__"
+
         val cv = ContentValues().apply {
             put("id", project.id)
             put("name", project.name)
@@ -94,7 +109,7 @@ class FryPanDatabase(context: Context) :
             put("cloud_provider", project.cloudProvider)
             put("cloud_reason", project.cloudReason)
             put("svg_icon", project.svgIcon)
-            put("files_json", json.encodeToString(project.files))
+            put("files_json", dbFilesJson)
             put("narration", project.narration)
             put("apk_url", project.apkUrl)
             put("repo_url", project.repoUrl)
@@ -105,37 +120,52 @@ class FryPanDatabase(context: Context) :
 
     fun getProjects(): List<GeneratedProject> {
         val list = mutableListOf<GeneratedProject>()
-        readableDatabase.rawQuery("SELECT * FROM projects ORDER BY created_at DESC", null).use { c ->
-            while (c.moveToNext()) {
-                val filesJson = c.getString(c.getColumnIndexOrThrow("files_json"))
-                val files = runCatching { json.decodeFromString<List<ProjectFile>>(filesJson) }
-                    .getOrDefault(emptyList())
-                val narrIdx = c.getColumnIndex("narration")
-                list.add(
-                    GeneratedProject(
-                        id = c.getString(c.getColumnIndexOrThrow("id")),
-                        name = c.getString(c.getColumnIndexOrThrow("name")),
-                        prompt = c.getString(c.getColumnIndexOrThrow("prompt")),
-                        buildType = runCatching { BuildType.valueOf(c.getString(c.getColumnIndexOrThrow("build_type"))) }.getOrDefault(BuildType.APPLICATION),
-                        targetDevice = runCatching { TargetDevice.valueOf(c.getString(c.getColumnIndexOrThrow("target_device"))) }.getOrDefault(TargetDevice.ANDROID),
-                        language = c.getString(c.getColumnIndexOrThrow("language")),
-                        storageMode = c.getString(c.getColumnIndexOrThrow("storage_mode")),
-                        cloudProvider = c.getString(c.getColumnIndexOrThrow("cloud_provider")),
-                        cloudReason = c.getString(c.getColumnIndexOrThrow("cloud_reason")),
-                        svgIcon = c.getString(c.getColumnIndexOrThrow("svg_icon")),
-                        files = files,
-                        narration = if (narrIdx >= 0) c.getString(narrIdx).orEmpty() else "",
-                        apkUrl = c.getString(c.getColumnIndexOrThrow("apk_url")),
-                        repoUrl = c.getString(c.getColumnIndexOrThrow("repo_url")),
-                        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at"))
+        runCatching {
+            readableDatabase.rawQuery(
+                "SELECT id, name, prompt, build_type, target_device, language, storage_mode, cloud_provider, cloud_reason, svg_icon, files_json, narration, apk_url, repo_url, created_at FROM projects ORDER BY created_at DESC",
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(c.getColumnIndexOrThrow("id"))
+                    val diskFile = java.io.File(java.io.File(projectsRoot, id), "files.json")
+                    val filesJson = when {
+                        diskFile.exists() -> runCatching { diskFile.readText(Charsets.UTF_8) }.getOrDefault("[]")
+                        else -> runCatching { c.getString(c.getColumnIndexOrThrow("files_json")) }.getOrDefault("[]")
+                    }
+                    val files = if (filesJson == "__DISK__") {
+                        emptyList()
+                    } else {
+                        runCatching { json.decodeFromString<List<ProjectFile>>(filesJson) }
+                            .getOrDefault(emptyList())
+                    }
+                    val narrIdx = c.getColumnIndex("narration")
+                    list.add(
+                        GeneratedProject(
+                            id = id,
+                            name = c.getString(c.getColumnIndexOrThrow("name")),
+                            prompt = c.getString(c.getColumnIndexOrThrow("prompt")),
+                            buildType = runCatching { BuildType.valueOf(c.getString(c.getColumnIndexOrThrow("build_type"))) }.getOrDefault(BuildType.APPLICATION),
+                            targetDevice = runCatching { TargetDevice.valueOf(c.getString(c.getColumnIndexOrThrow("target_device"))) }.getOrDefault(TargetDevice.ANDROID),
+                            language = c.getString(c.getColumnIndexOrThrow("language")),
+                            storageMode = c.getString(c.getColumnIndexOrThrow("storage_mode")),
+                            cloudProvider = c.getString(c.getColumnIndexOrThrow("cloud_provider")),
+                            cloudReason = c.getString(c.getColumnIndexOrThrow("cloud_reason")),
+                            svgIcon = c.getString(c.getColumnIndexOrThrow("svg_icon")),
+                            files = files,
+                            narration = if (narrIdx >= 0) c.getString(narrIdx).orEmpty() else "",
+                            apkUrl = c.getString(c.getColumnIndexOrThrow("apk_url")),
+                            repoUrl = c.getString(c.getColumnIndexOrThrow("repo_url")),
+                            createdAt = c.getLong(c.getColumnIndexOrThrow("created_at"))
+                        )
                     )
-                )
+                }
             }
         }
         return list
     }
 
     fun deleteProject(id: String) {
+        runCatching { java.io.File(projectsRoot, id).deleteRecursively() }
         writableDatabase.delete("projects", "id = ?", arrayOf(id))
     }
 

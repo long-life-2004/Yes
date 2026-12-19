@@ -32,11 +32,13 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PhoneIphone
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -101,6 +104,7 @@ fun BuilderScreen(
     livePlanText: String,
     liveCodeFiles: List<ProjectFile>,
     activeCodeFileName: String,
+    elapsedSeconds: Int,
     lastResearch: List<ResearchResult>,
     onSelectBuildType: (BuildType) -> Unit,
     onSelectDevice: (TargetDevice) -> Unit,
@@ -108,6 +112,7 @@ fun BuilderScreen(
     onPickCustomSvg: () -> Unit,
     onPasteCustomSvg: (String) -> Unit,
     onClearCustomSvg: () -> Unit,
+    onStopBuild: () -> Unit,
     onSaveZipToDownloads: (GeneratedProject) -> Unit,
     onSaveHtmlToDownloads: (GeneratedProject) -> Unit,
     onSaveSvgToDownloads: (GeneratedProject) -> Unit,
@@ -126,7 +131,14 @@ fun BuilderScreen(
     var showSvgPasteDialog by remember { mutableStateOf(false) }
     var svgPasteDraft by remember { mutableStateOf("") }
     var showLiveCodeModal by remember { mutableStateOf(false) }
+    var showFullScreenPreview by remember { mutableStateOf(false) }
     var showPlanBody by remember { mutableStateOf(true) }
+
+    val elapsedFormatted = remember(elapsedSeconds) {
+        val m = elapsedSeconds / 60
+        val s = elapsedSeconds % 60
+        "%02d:%02d".format(m, s)
+    }
 
     val codeViewerFiles = remember(liveCodeFiles, activeProject?.files) {
         if (liveCodeFiles.isNotEmpty()) liveCodeFiles else activeProject?.files.orEmpty()
@@ -331,10 +343,28 @@ fun BuilderScreen(
                                 )
                                 if (isBuilding && activeCodeFileName.isNotBlank()) {
                                     Text(
-                                        text = "Active: $activeCodeFileName",
+                                        text = "Active: $activeCodeFileName · $elapsedFormatted (runs in background)",
                                         fontSize = 10.sp,
                                         fontFamily = FontFamily.Monospace,
                                         color = FryPanColors.TextMuted
+                                    )
+                                }
+                            }
+
+                            if (isBuilding) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = FryPanColors.White,
+                                    border = BorderStroke(1.2.dp, FryPanColors.Black),
+                                    modifier = Modifier.clickable(onClick = onStopBuild)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Stop,
+                                        contentDescription = "Stop Build",
+                                        tint = FryPanColors.Black,
+                                        modifier = Modifier
+                                            .padding(7.dp)
+                                            .size(16.dp)
                                     )
                                 }
                             }
@@ -522,14 +552,29 @@ fun BuilderScreen(
                                 val html = activeProject.files.firstOrNull { it.path.equals("index.html", true) }?.content
                                     ?: activeProject.files.firstOrNull { it.path.endsWith(".html", true) }?.content
                                     ?: "<html><body style='font-family:sans-serif;padding:24px'><h3>No live HTML preview in this project yet.</h3></body></html>"
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.5.dp, FryPanColors.Black),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(500.dp)
-                                ) {
-                                    HtmlLiveWebView(html = html, modifier = Modifier.fillMaxSize())
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = { showFullScreenPreview = true },
+                                        border = BorderStroke(1.2.dp, FryPanColors.Black),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = FryPanColors.White,
+                                            contentColor = FryPanColors.Black
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Outlined.Fullscreen, null, tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text("Test Full-Screen App Preview", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FryPanColors.Black)
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.5.dp, FryPanColors.Black),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(500.dp)
+                                    ) {
+                                        HtmlLiveWebView(html = html, modifier = Modifier.fillMaxSize())
+                                    }
                                 }
                             }
 
@@ -727,6 +772,49 @@ fun BuilderScreen(
             isBuilding = isBuilding,
             onDismiss = { showLiveCodeModal = false }
         )
+    }
+
+    // Full-Screen Live Interactive App/Game Preview Dialog!
+    if (showFullScreenPreview && activeProject != null) {
+        val fullHtml = activeProject.files.firstOrNull { it.path.equals("index.html", true) }?.content
+            ?: activeProject.files.firstOrNull { it.path.endsWith(".html", true) }?.content
+            ?: "<html><body style='font-family:sans-serif;padding:24px'><h3>No preview available.</h3></body></html>"
+        Dialog(
+            onDismissRequest = { showFullScreenPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding(),
+                color = FryPanColors.White
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(FryPanColors.Black)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${activeProject.name} — Live Test",
+                            color = FryPanColors.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { showFullScreenPreview = false }) {
+                            Icon(Icons.Outlined.Close, "Close Preview", tint = FryPanColors.White)
+                        }
+                    }
+                    HtmlLiveWebView(html = fullHtml, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
     }
 
     if (showSvgPasteDialog) {
@@ -975,14 +1063,34 @@ private fun LiveCodeViewerDialog(
                     HorizontalDivider(color = FryPanColors.BorderLight)
 
                     currentFile?.let { file ->
-                        Text(
-                            "${file.path}  (${file.content.length} chars)",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = FryPanColors.TextMuted,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        val localCtx = LocalContext.current
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "${file.path}  (${file.content.length} chars)",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = FryPanColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    val cm = localCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText(file.path, file.content))
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, "Copy code", tint = FryPanColors.Black, modifier = Modifier.size(16.dp))
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()

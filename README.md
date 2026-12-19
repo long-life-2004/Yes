@@ -10,7 +10,7 @@
 </p>
 
 ## Direct APK Download (GitHub)
-- **Latest Release APK (v1.4.0):** `https://github.com/long-life-2004/Yes/releases/download/fry-pan-v1.4.0/FryPan-v1.4.0.apk`
+- **Latest Release APK (v1.5.0):** `https://github.com/long-life-2004/Yes/releases/download/fry-pan-v1.5.0/FryPan-v1.5.0.apk`
 - **Releases Page:** `https://github.com/long-life-2004/Yes/releases/latest`
 
 ## Key Features

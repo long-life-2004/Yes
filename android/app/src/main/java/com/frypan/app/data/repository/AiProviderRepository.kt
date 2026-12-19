@@ -37,9 +37,13 @@ data class AiResponse(
 class AiProviderRepository {
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(240, TimeUnit.SECONDS)
+        .readTimeout(300, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
+
+    // In-memory cache of latest-first candidate models per provider+key hash (10 min TTL)
+    // Prevents redundant /models calls that trigger HTTP 429 / 503 during multi-step builds!
+    private val candidateCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
 
     private val probeClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -558,17 +562,26 @@ class AiProviderRepository {
                 entry.model.ifBlank { entry.provider.defaultModel }
             }
 
-            // Build candidate list: connected model FIRST, then latest → older alternatives of this provider
+            // Build candidate list: connected model FIRST, then cached latest → older alternatives
             val fallbackModels = if (entry.provider == ProviderType.CUSTOM) {
                 listOf(startModel)
             } else {
-                val live = runCatching { fetchRawModelIds(entry.provider, entry.apiKey.trim()) }
-                    .getOrDefault(emptyList())
-                val sorted = buildLatestFirstCandidates(entry.provider, live)
+                val cacheKey = "${entry.provider.name}:${entry.apiKey.hashCode()}"
+                val now = System.currentTimeMillis()
+                val cached = candidateCache[cacheKey]
+                val sorted = if (cached != null && (now - cached.first) < 600_000L) {
+                    cached.second
+                } else {
+                    val live = runCatching { fetchRawModelIds(entry.provider, entry.apiKey.trim()) }
+                        .getOrDefault(emptyList())
+                    val built = buildLatestFirstCandidates(entry.provider, live)
+                    candidateCache[cacheKey] = now to built
+                    built
+                }
                 val pool = linkedSetOf<String>()
                 pool.add(startModel)
                 sorted.forEach { pool.add(it) }
-                pool.toList().take(7)
+                pool.toList().take(9)
             }
 
             for ((mIdx, modelId) in fallbackModels.withIndex()) {
@@ -834,7 +847,10 @@ class AiProviderRepository {
             val text = buildString {
                 if (outParts != null) {
                     for (i in 0 until outParts.length()) {
-                        append(outParts.optJSONObject(i)?.optString("text").orEmpty())
+                        val part = outParts.optJSONObject(i) ?: continue
+                        // CRITICAL: Skip Gemini 2.5 / 3 internal thinking parts so code/HTML/SVG stays pure!
+                        if (part.optBoolean("thought", false)) continue
+                        append(part.optString("text").orEmpty())
                     }
                 }
             }

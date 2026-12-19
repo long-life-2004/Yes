@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,11 +43,13 @@ fun PlaygroundScreen(
 ) {
     var mode by remember { mutableStateOf("split") } // "code", "preview"
     val langs = listOf("HTML / CSS / JS", "Kotlin", "Java", "Swift", "Dart / Flutter", "GDScript", "C#", "C++", "Python", "TypeScript")
+    val isWebPreviewable = language.startsWith("HTML", ignoreCase = true) || code.contains("<html", ignoreCase = true) || code.contains("<!doctype", ignoreCase = true)
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(FryPanColors.White)
+            .navigationBarsPadding()
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -103,11 +106,34 @@ fun PlaygroundScreen(
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.5.dp, FryPanColors.Black),
+                color = FryPanColors.SurfaceAlt,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                HtmlLiveWebView(html = code, modifier = Modifier.fillMaxSize())
+                if (isWebPreviewable) {
+                    HtmlLiveWebView(html = code, modifier = Modifier.fillMaxSize())
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            "$language Preview",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            color = FryPanColors.Black
+                        )
+                        Text(
+                            "Live WebView preview runs HTML / CSS / JS code. For $language, edit & test your logic here or open App/Game Builder to generate a full runnable project.",
+                            fontSize = 12.sp,
+                            color = FryPanColors.TextSecondary,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
             }
         }
     }

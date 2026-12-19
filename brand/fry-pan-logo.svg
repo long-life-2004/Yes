@@ -1,19 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Fry Pan Dev">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Fry Pan">
   <rect width="512" height="512" fill="#FFFFFF"/>
-  <!-- Straight upright frying pan circle -->
-  <circle cx="256" cy="172" r="96" fill="none" stroke="#000000" stroke-width="14"/>
-  <circle cx="256" cy="172" r="76" fill="none" stroke="#000000" stroke-width="7"/>
-  <!-- Developer </> symbol centered inside pan -->
-  <polyline points="222,148 194,172 222,196" fill="none" stroke="#000000" stroke-width="12" stroke-linecap="square" stroke-linejoin="miter"/>
-  <line x1="266" y1="138" x2="246" y2="206" stroke="#000000" stroke-width="11" stroke-linecap="square"/>
-  <polyline points="290,148 318,172 290,196" fill="none" stroke="#000000" stroke-width="12" stroke-linecap="square" stroke-linejoin="miter"/>
-  <!-- Handle neck & straight upright handle -->
-  <rect x="242" y="266" width="28" height="22" fill="#FFFFFF" stroke="#000000" stroke-width="8"/>
-  <rect x="234" y="286" width="44" height="118" rx="22" fill="#FFFFFF" stroke="#000000" stroke-width="12"/>
-  <!-- App Name split cleanly around straight handle -->
-  <text x="208" y="362" text-anchor="end" font-family="sans-serif" font-weight="800" font-size="60" letter-spacing="4" fill="#000000">FRY</text>
-  <text x="304" y="362" text-anchor="start" font-family="sans-serif" font-weight="800" font-size="60" letter-spacing="4" fill="#000000">PAN</text>
-  <!-- Developer signature -->
-  <line x1="208" y1="428" x2="304" y2="428" stroke="#000000" stroke-width="2.5"/>
-  <text x="256" y="456" text-anchor="middle" font-family="monospace" font-weight="700" font-size="22" letter-spacing="8" fill="#000000">DEV</text>
+  <!-- Simple upright frying pan ring -->
+  <circle cx="256" cy="204" r="122" fill="none" stroke="#000000" stroke-width="34"/>
+  <!-- Simple rounded straight vertical handle -->
+  <rect x="234" y="316" width="44" height="122" rx="22" fill="#000000"/>
+  <!-- Simple crisp </> symbol centered inside pan (zero text) -->
+  <polyline points="222,174 186,204 222,234" fill="none" stroke="#000000" stroke-width="18" stroke-linecap="square" stroke-linejoin="miter"/>
+  <line x1="270" y1="164" x2="242" y2="244" stroke="#000000" stroke-width="17" stroke-linecap="square"/>
+  <polyline points="290,174 326,204 290,234" fill="none" stroke="#000000" stroke-width="18" stroke-linecap="square" stroke-linejoin="miter"/>
 </svg>

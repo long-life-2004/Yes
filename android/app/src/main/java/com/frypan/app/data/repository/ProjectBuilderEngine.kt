@@ -168,12 +168,233 @@ class ProjectBuilderEngine(private val context: Context) {
     fun extractHtmlDocument(aiText: String): String? {
         val direct = Regex("(<!doctype html>[\\s\\S]*?</html>|<html[\\s\\S]*?</html>)", RegexOption.IGNORE_CASE)
             .find(aiText)?.value?.trim()
-        if (!direct.isNullOrBlank() && direct.length > 200) return direct
+        if (!direct.isNullOrBlank() && direct.length > 150) return direct
 
         val fenced = Regex("```html\\s*\\n([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
             .find(aiText)?.groupValues?.get(1)?.trim()
         if (!fenced.isNullOrBlank() && fenced.length > 120) return fenced
+
+        // Even if truncated before </html>, return the start so continuation can finish it cleanly!
+        val partialStart = aiText.indexOf("<!doctype html", ignoreCase = true)
+            .takeIf { it >= 0 } ?: aiText.indexOf("<html", ignoreCase = true)
+        if (partialStart >= 0) {
+            return aiText.substring(partialStart).replace(Regex("```\\s*$"), "").trim()
+        }
         return null
+    }
+
+    /**
+     * Extracts hex color codes from PLAN.md so the generated 1:1 SVG logo matches the app's exact UI colors!
+     */
+    fun extractColorPaletteFromPlan(planMd: String): List<String> {
+        return Regex("#[0-9A-Fa-f]{6}")
+            .findAll(planMd)
+            .map { it.value.uppercase() }
+            .distinct()
+            .take(6)
+            .toList()
+    }
+
+    /**
+     * Builds a real, compilable Gradle Android wrapper around the generated live app/game
+     * + GitHub Actions workflow so the exported ZIP actually builds a real installable .APK!
+     */
+    fun buildNativeAndroidGradleScaffold(
+        appName: String,
+        htmlContent: String,
+        svgIcon: String,
+        targetDevice: TargetDevice
+    ): List<ProjectFile> {
+        if (targetDevice == TargetDevice.IOS) return emptyList()
+        val slug = slugify(appName)
+        val pkg = "com.frypan.generated.${slug.replace("-", "").ifBlank { "app" }}"
+        val pkgPath = pkg.replace('.', '/')
+        val safeXmlName = appName.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "")
+
+        return listOf(
+            ProjectFile(
+                "android/settings.gradle.kts",
+                "kotlin",
+                """
+                pluginManagement {
+                    repositories {
+                        google()
+                        mavenCentral()
+                        gradlePluginPortal()
+                    }
+                }
+                dependencyResolutionManagement {
+                    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+                    repositories {
+                        google()
+                        mavenCentral()
+                    }
+                }
+                rootProject.name = "$slug"
+                include(":app")
+                """.trimIndent() + "\n"
+            ),
+            ProjectFile(
+                "android/build.gradle.kts",
+                "kotlin",
+                """
+                plugins {
+                    id("com.android.application") version "8.7.3" apply false
+                    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+                }
+                """.trimIndent() + "\n"
+            ),
+            ProjectFile(
+                "android/gradle.properties",
+                "text",
+                "org.gradle.jvmargs=-Xmx2048m\nandroid.useAndroidX=true\n"
+            ),
+            ProjectFile(
+                "android/app/build.gradle.kts",
+                "kotlin",
+                """
+                plugins {
+                    id("com.android.application")
+                    id("org.jetbrains.kotlin.android")
+                }
+                android {
+                    namespace = "$pkg"
+                    compileSdk = 35
+                    defaultConfig {
+                        applicationId = "$pkg"
+                        minSdk = 24
+                        targetSdk = 35
+                        versionCode = 1
+                        versionName = "1.0.0"
+                    }
+                    buildTypes {
+                        release {
+                            isMinifyEnabled = false
+                            signingConfig = signingConfigs.getByName("debug")
+                        }
+                    }
+                    compileOptions {
+                        sourceCompatibility = JavaVersion.VERSION_17
+                        targetCompatibility = JavaVersion.VERSION_17
+                    }
+                    kotlinOptions { jvmTarget = "17" }
+                }
+                dependencies {
+                    implementation("androidx.core:core-ktx:1.15.0")
+                    implementation("androidx.appcompat:appcompat:1.7.0")
+                    implementation("androidx.activity:activity-ktx:1.9.3")
+                }
+                """.trimIndent() + "\n"
+            ),
+            ProjectFile(
+                "android/app/src/main/res/values/strings.xml",
+                "xml",
+                """<resources><string name="app_name">$safeXmlName</string></resources>""" + "\n"
+            ),
+            ProjectFile(
+                "android/app/src/main/AndroidManifest.xml",
+                "xml",
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                    <uses-permission android:name="android.permission.INTERNET" />
+                    <application
+                        android:allowBackup="true"
+                        android:label="@string/app_name"
+                        android:theme="@android:style/Theme.Material.NoActionBar"
+                        android:usesCleartextTraffic="true">
+                        <activity
+                            android:name=".MainActivity"
+                            android:configChanges="orientation|screenSize|keyboardHidden"
+                            android:exported="true">
+                            <intent-filter>
+                                <action android:name="android.intent.action.MAIN" />
+                                <category android:name="android.intent.category.LAUNCHER" />
+                            </intent-filter>
+                        </activity>
+                    </application>
+                </manifest>
+                """.trimIndent() + "\n"
+            ),
+            ProjectFile(
+                "android/app/src/main/java/$pkgPath/MainActivity.kt",
+                "kotlin",
+                """
+                package $pkg
+
+                import android.annotation.SuppressLint
+                import android.os.Bundle
+                import android.webkit.WebChromeClient
+                import android.webkit.WebSettings
+                import android.webkit.WebView
+                import android.webkit.WebViewClient
+                import androidx.activity.ComponentActivity
+                import androidx.activity.OnBackPressedCallback
+
+                class MainActivity : ComponentActivity() {
+                    private lateinit var webView: WebView
+
+                    @SuppressLint("SetJavaScriptEnabled")
+                    override fun onCreate(savedInstanceState: Bundle?) {
+                        super.onCreate(savedInstanceState)
+                        webView = WebView(this).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.databaseEnabled = true
+                            settings.allowFileAccess = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            settings.cacheMode = WebSettings.LOAD_DEFAULT
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            webViewClient = WebViewClient()
+                            webChromeClient = WebChromeClient()
+                            loadUrl("file:///android_asset/index.html")
+                        }
+                        setContentView(webView)
+                        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                            override fun handleOnBackPressed() {
+                                if (webView.canGoBack()) webView.goBack() else finish()
+                            }
+                        })
+                    }
+                }
+                """.trimIndent() + "\n"
+            ),
+            ProjectFile("android/app/src/main/assets/index.html", "html", htmlContent),
+            ProjectFile("android/app/src/main/res/raw/app_icon.svg", "svg", svgIcon),
+            ProjectFile(
+                ".github/workflows/build-apk.yml",
+                "yaml",
+                """
+                name: Build $appName APK
+                on:
+                  push:
+                    branches: [main]
+                  workflow_dispatch:
+                permissions:
+                  contents: write
+                jobs:
+                  build:
+                    runs-on: ubuntu-latest
+                    steps:
+                      - uses: actions/checkout@v4
+                      - uses: actions/setup-java@v4
+                        with:
+                          distribution: temurin
+                          java-version: '17'
+                      - uses: gradle/actions/setup-gradle@v4
+                        with:
+                          gradle-version: '8.10.2'
+                      - name: Build Debug & Release APK
+                        working-directory: android
+                        run: gradle assembleDebug assembleRelease --no-daemon
+                      - uses: actions/upload-artifact@v4
+                        with:
+                          name: $slug-apk
+                          path: android/app/build/outputs/apk/**/*.apk
+                """.trimIndent() + "\n"
+            )
+        )
     }
 
     /**

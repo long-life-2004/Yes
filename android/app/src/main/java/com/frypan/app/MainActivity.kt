@@ -105,6 +105,7 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
     val livePlanText by vm.livePlanText.collectAsState()
     val liveCodeFiles by vm.liveCodeFiles.collectAsState()
     val activeCodeFileName by vm.activeCodeFileName.collectAsState()
+    val buildElapsedSeconds by vm.buildElapsedSeconds.collectAsState()
     val lastResearch by vm.lastResearch.collectAsState()
 
     val chatMessages by vm.chatMessages.collectAsState()
@@ -282,6 +283,7 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             livePlanText = livePlanText,
                             liveCodeFiles = liveCodeFiles,
                             activeCodeFileName = activeCodeFileName,
+                            elapsedSeconds = buildElapsedSeconds,
                             lastResearch = lastResearch,
                             onSelectBuildType = vm::setBuildType,
                             onSelectDevice = vm::setTargetDevice,
@@ -289,6 +291,7 @@ private fun FryPanRootApp(vm: MainViewModel = viewModel()) {
                             onPickCustomSvg = { svgPickerLauncher.launch(arrayOf("image/svg+xml", "text/xml", "*/*")) },
                             onPasteCustomSvg = vm::setCustomSvgIcon,
                             onClearCustomSvg = vm::clearCustomSvgIcon,
+                            onStopBuild = vm::stopActiveBuild,
                             onSaveZipToDownloads = vm::saveProjectZipToDownloads,
                             onSaveHtmlToDownloads = vm::saveStandaloneHtmlToDownloads,
                             onSaveSvgToDownloads = vm::saveSvgToDownloads,
