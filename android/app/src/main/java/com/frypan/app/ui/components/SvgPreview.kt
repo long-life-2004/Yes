@@ -298,11 +298,13 @@ private fun injectPreviewRuntimeBootstrap(rawHtml: String): String {
         </script>
     """.trimIndent()
 
+    val headMatch = Regex("<head>", RegexOption.IGNORE_CASE).find(trimmed)
+    val htmlMatch = Regex("<html[^>]*>", RegexOption.IGNORE_CASE).find(trimmed)
     return when {
-        trimmed.contains("<head>", ignoreCase = true) ->
-            trimmed.replaceFirst(Regex("<head>", RegexOption.IGNORE_CASE), "<head>\n$bootstrap\n")
-        trimmed.contains("<html", ignoreCase = true) ->
-            trimmed.replaceFirst(Regex("<html[^>]*>", RegexOption.IGNORE_CASE)) { "${it.value}\n<head>\n$bootstrap\n</head>" }
+        headMatch != null ->
+            trimmed.substring(0, headMatch.range.last + 1) + "\n" + bootstrap + "\n" + trimmed.substring(headMatch.range.last + 1)
+        htmlMatch != null ->
+            trimmed.substring(0, htmlMatch.range.last + 1) + "\n<head>\n" + bootstrap + "\n</head>" + trimmed.substring(htmlMatch.range.last + 1)
         else ->
             "<!doctype html><html><head><meta charset=\"utf-8\"/>\n$bootstrap\n</head><body style=\"background:#fff;color:#111;font-family:system-ui,sans-serif;padding:12px;\">\n$trimmed\n</body></html>"
     }
